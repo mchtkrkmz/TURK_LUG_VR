@@ -146,47 +146,53 @@ export default function App() {
     if (!mount) return;
 
     const initial = cloneGraph(graph);
-    const engine = new SpatialVIEngine(mount, initial, {
-      onSelectNode: (id) => {
-        setSelectedNodeId(id);
-        setContextMenu(null);
-        if (id) setDockTab('inspect');
-      },
-      onSelectWire: (id) => {
-        setSelectedWireId(id);
-        setContextMenu(null);
-        if (id) setDockTab('inspect');
-      },
-      onMultiSelectChange: (ids) => {
-        setMultiSelectedIds(ids);
-      },
-      onContextMenu: (payload) => {
-        setContextMenu(payload);
-      },
-      onGraphMutated: (nextGraph) => {
-        const snap = { ...nextGraph };
-        setGraph(snap);
-        setProject((prev) => ({
-          ...prev,
-          updatedAt: Date.now(),
-          vis: prev.vis.map((v) =>
-            v.id === prev.activeViId ? { ...v, graph: snap, updatedAt: Date.now() } : v,
-          ),
-        }));
-      },
-      onToast: showToast,
-      onXRModeChange: setXrMode,
-      onXRCapabilities: setXrCaps,
-      onRunningChange: setIsRunning,
-      onHighlightChange: setHighlightFlow,
-      onWebGLContextLost: setContextLost,
-    });
+    let engine: SpatialVIEngine | null = null;
+    try {
+      engine = new SpatialVIEngine(mount, initial, {
+        onSelectNode: (id) => {
+          setSelectedNodeId(id);
+          setContextMenu(null);
+          if (id) setDockTab('inspect');
+        },
+        onSelectWire: (id) => {
+          setSelectedWireId(id);
+          setContextMenu(null);
+          if (id) setDockTab('inspect');
+        },
+        onMultiSelectChange: (ids) => {
+          setMultiSelectedIds(ids);
+        },
+        onContextMenu: (payload) => {
+          setContextMenu(payload);
+        },
+        onGraphMutated: (nextGraph) => {
+          const snap = { ...nextGraph };
+          setGraph(snap);
+          setProject((prev) => ({
+            ...prev,
+            updatedAt: Date.now(),
+            vis: prev.vis.map((v) =>
+              v.id === prev.activeViId ? { ...v, graph: snap, updatedAt: Date.now() } : v,
+            ),
+          }));
+        },
+        onToast: showToast,
+        onXRModeChange: setXrMode,
+        onXRCapabilities: setXrCaps,
+        onRunningChange: setIsRunning,
+        onHighlightChange: setHighlightFlow,
+        onWebGLContextLost: setContextLost,
+      });
+    } catch {
+      setContextLost(true);
+      return;
+    }
 
     engineRef.current = engine;
 
     return () => {
       window.clearTimeout(toastTimerRef.current);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -16,8 +16,31 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#0c0f14] text-slate-100 antialiased overflow-hidden select-none">
-    <div id="root"></div>
+  <body
+    class="bg-[#0c0f14] text-slate-100 antialiased overflow-hidden select-none"
+    style="margin:0;background-color:#090c12;color:#eef2f6;font-family:'Plus Jakarta Sans',system-ui,sans-serif;"
+  >
+    <div id="root">
+      <div
+        id="vrvi-boot-fallback"
+        style="display:none;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center;"
+      >
+        <div style="max-width:520px;background:#0e1420;border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:24px;">
+          <h1 style="margin:0 0 8px;font-size:20px;font-weight:700;">VR<span style="color:#f59e0b">.vi</span></h1>
+          <p id="vrvi-boot-msg" style="margin:0;font-size:13px;line-height:1.6;color:#cbd5e1;">
+            Uygulama paketleri yüklenemedi. GitHub Pages kullanıyorsanız depo ayarlarında
+            <strong>Settings → Pages → Build and deployment → Source</strong> seçeneğini
+            <strong>GitHub Actions</strong> yapın ve Actions sekmesindeki yayının tamamlanmasını bekleyin.
+          </p>
+        </div>
+      </div>
+    </div>
+    <script>
+      window.setTimeout(function () {
+        var fb = document.getElementById('vrvi-boot-fallback');
+        if (fb) fb.style.display = 'flex';
+      }, 3000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

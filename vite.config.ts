@@ -4,8 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 export default defineConfig(({command}) => {
+  let base = '/';
+  if (command === 'build') {
+    const ghRepo = process.env.GITHUB_REPOSITORY;
+    if (ghRepo && ghRepo.includes('/')) {
+      const repoName = ghRepo.split('/')[1];
+      base = repoName.endsWith('.github.io') ? '/' : `/${repoName}/`;
+    } else {
+      base = './';
+    }
+  }
   return {
-    base: command === 'build' ? './' : '/',
+    base,
     plugins: [
       react(),
       tailwindcss(),
