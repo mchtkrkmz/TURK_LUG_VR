@@ -234,6 +234,13 @@ export interface Translations {
   vrAddCamera: string;
   vrCleanUp: string;
   vrRecenter: string;
+  vrCancelWire: string;
+  vrDeleteModeOn: string;
+  vrDeleteModeOff: string;
+  vrPushBack: string;
+  vrPullCloser: string;
+  vrZoomOut: string;
+  vrZoomIn: string;
   vrExit: string;
 
   wfSine: string;
@@ -530,6 +537,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     vrAddCamera: '+ KAMERA',
     vrCleanUp: 'DÜZENLE',
     vrRecenter: 'HİZALA',
+    vrCancelWire: 'KABLO İPTAL',
+    vrDeleteModeOn: 'SİL: AÇIK',
+    vrDeleteModeOff: 'SİL MODU',
+    vrPushBack: 'GERİ İT',
+    vrPullCloser: 'YAKLAŞTIR',
+    vrZoomOut: 'ZOOM -',
+    vrZoomIn: 'ZOOM +',
     vrExit: 'XR ÇIKIŞ',
 
     wfSine: 'Sinüs',
@@ -822,7 +836,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     vrAddSwitch: '+ SWITCH',
     vrAddCamera: '+ CAMERA',
     vrCleanUp: 'CLEAN UP',
-    vrRecenter: 'RECENTER',
+    vrRecenter: 'ALIGN',
+    vrCancelWire: 'CANCEL WIRE',
+    vrDeleteModeOn: 'DEL: ON',
+    vrDeleteModeOff: 'DELETE',
+    vrPushBack: 'PUSH BACK',
+    vrPullCloser: 'PULL NEAR',
+    vrZoomOut: 'ZOOM -',
+    vrZoomIn: 'ZOOM +',
     vrExit: 'EXIT XR',
 
     wfSine: 'Sine',

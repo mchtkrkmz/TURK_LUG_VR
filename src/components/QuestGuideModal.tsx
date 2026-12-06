@@ -32,76 +32,56 @@ export function QuestGuideModal({
     lang === 'tr'
       ? [
           {
-            finger: 'İşaret + Başparmak (Index Pinch)',
+            finger: 'İşaret + Başparmak (Kablolama & Tutma)',
             color: 'text-amber-300',
-            desc: 'Ana seçim: Blokları 6-DOF havada tutup taşıyın, portları kablolayın, 3B butonlara basın.',
+            desc: 'Çift yönlü kablolama (çıkış→giriş veya giriş→çıkış), blokları 6-DOF taşıma, 3B buton basma ve konsol alt tutamacından konsolu taşıma.',
           },
           {
-            finger: 'Orta + Başparmak (Middle Pinch)',
+            finger: 'Orta + Başparmak (Hızlı Sil / Kablo İptal / Oto Ekle)',
             color: 'text-sky-300',
-            desc: 'Hızlı LabVIEW aksiyonu: Port üzerinde otomatik Gösterge/Kontrol ekler, kabloyu siler veya kadranı çevirir.',
+            desc: 'Kablo üstünde kablo siler, boşlukta aktif kabloyu iptal eder, port üstünde otomatik Gösterge/Kontrol ekler, kadranda değer artırır.',
           },
           {
-            finger: 'Yüzük + Başparmak (Ring Pinch)',
-            color: 'text-violet-300',
-            desc: 'Diyagramı otomatik düzenler (Clean Up Diagram) ve tüm blokları temiz sütunlara hizalar.',
+            finger: '3B Konsol: KABLO İPTAL & SİL MODU',
+            color: 'text-rose-400',
+            desc: 'KABLO İPTAL aktif kabloyu bırakır; SİL MODU açıldığında kırmızı lazerle dokunduğunuz herhangi bir kablo, port bağlantısı veya blok anında silinir.',
           },
           {
-            finger: 'Serçe + Başparmak (Pinky Pinch)',
-            color: 'text-emerald-300',
-            desc: 'Simülasyonu anında Çalıştır / Duraklat (Run / Pause) konumuna geçirir.',
-          },
-          {
-            finger: 'İşaret Parmağıyla Dokunma (Direct Poke)',
-            color: 'text-orange-300',
-            desc: '3B anahtarlara, portlara ve havadaki XR konsol düğmelerine doğrudan parmak ucunuzla dokunun.',
-          },
-          {
-            finger: 'Çift El Kıstırma (2-Hand Move & Scale)',
+            finger: 'Ekranı Geri İt, Yaklaştır, Zoom & Hizala',
             color: 'text-cyan-300',
-            desc: 'İki elinizle boşlukta işaret parmağı kıstırıp çekerek tüm 3B çalışma alanını masanıza göre ölçekleyin ve taşıyın.',
+            desc: '3B konsoldaki GERİ İT / YAKLAŞTIR / ZOOM - / ZOOM + / HİZALA butonları, çift el kıstırma veya Quest 3 kontrolcü analog kolları (Sol: İt/Çek, Sağ: Zoom/Döndür) ile ekranı rahatça konumlandırın.',
           },
           {
-            finger: 'Sol Avuç İçi Yüzünüze (Palm-Up Wrist HUD)',
-            color: 'text-rose-300',
-            desc: 'Sol elinizi yüzünüze çevirdiğinizde bilek üstü hızlı el hareketi paneli ve kontrol butonları açılır.',
+            finger: 'Yüzük & Serçe Parmak + Sol Avuç Bilek Menüsü',
+            color: 'text-violet-300',
+            desc: 'Yüzük parmağı Diyagramı Düzenler, Serçe parmağı Çalıştır/Duraklat yapar; sol avuç içinizi kendinize çevirdiğinizde RUN, İPTAL, SİL, GERİ ve HİZALA bilek tuşları açılır.',
           },
         ]
       : [
           {
-            finger: 'Thumb + Index Pinch',
+            finger: 'Thumb + Index Pinch (Wiring, Grab & Console Move)',
             color: 'text-amber-300',
-            desc: 'Primary action: Grab & move blocks in 6-DOF, connect matching wires, press 3D console buttons.',
+            desc: 'Bi-directional wiring (out→in or in→out, tap same port or air to cancel), 6-DOF block grab, press 3D buttons, or grab the bottom console handle.',
           },
           {
-            finger: 'Thumb + Middle Pinch',
+            finger: 'Thumb + Middle Pinch (Quick Delete / Cancel / Auto-Create)',
             color: 'text-sky-300',
-            desc: 'LabVIEW quick action: Auto-create Indicator/Control on hovered port, delete hovered wire, or step knobs.',
+            desc: 'Deletes hovered wire, cancels pending wire in empty air, auto-creates Indicator/Control on ports, or steps knobs.',
           },
           {
-            finger: 'Thumb + Ring Pinch',
-            color: 'text-violet-300',
-            desc: 'Instantly runs Clean Up Diagram to arrange all blocks into tidy left-to-right dataflow columns.',
+            finger: '3D Console: CANCEL WIRE & DELETE MODE',
+            color: 'text-rose-400',
+            desc: 'Tap CANCEL WIRE to abort active wiring, or enable red DELETE MODE so tapping any wire, port, or block removes it immediately.',
           },
           {
-            finger: 'Thumb + Pinky Pinch',
-            color: 'text-emerald-300',
-            desc: 'Instantly toggles Run / Pause simulation without looking away from your circuit.',
-          },
-          {
-            finger: 'Direct Index Finger Poke',
-            color: 'text-orange-300',
-            desc: 'Physically poke 3D toggle switches, terminals, and XR console buttons with your fingertip.',
-          },
-          {
-            finger: 'Two-Hand Pinch (Move & Scale)',
+            finger: 'Push Back, Pull Closer, Zoom -/+ & Align',
             color: 'text-cyan-300',
-            desc: 'Index-pinch empty air with both hands to reposition and resize the entire 3D workspace over your desk.',
+            desc: 'Use the 3D console (PUSH BACK / PULL NEAR / ZOOM -/+ / ALIGN), Two-Hand Pinch, or Touch Plus thumbsticks (Left: Push/Pan, Right: Zoom/Yaw, A/X: Align, B/Y: Cancel/Delete).',
           },
           {
-            finger: 'Left Palm-Up Wrist HUD',
-            color: 'text-rose-300',
-            desc: 'Turn your left palm toward your face to reveal the live finger-gesture status & wrist quick controls.',
+            finger: 'Ring & Pinky Pinch + Left Palm-Up Wrist HUD',
+            color: 'text-violet-300',
+            desc: 'Ring pinch cleans up the diagram, Pinky toggles Run/Pause; turn your left palm up for instant RUN, CANCEL, DEL, PUSH, and ALIGN poke buttons.',
           },
         ];
 

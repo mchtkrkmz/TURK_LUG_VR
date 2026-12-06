@@ -3,6 +3,13 @@ import { Language } from '../i18n/translations';
 
 export type FingerPinchType = 'index' | 'middle' | 'ring' | 'pinky';
 
+export type WristActionId =
+  | 'toggle_run'
+  | 'cancel_wire'
+  | 'toggle_delete_mode'
+  | 'push_back'
+  | 'recenter';
+
 export interface XRHandFrameEvent {
   handIndex: number; // 0 or 1
   type:
@@ -11,7 +18,7 @@ export interface XRHandFrameEvent {
     | 'poke'
     | 'wrist_action';
   finger?: FingerPinchType;
-  action?: 'toggle_run' | 'clean_up' | 'recenter' | 'exit_xr';
+  action?: WristActionId;
   rayOrigin: THREE.Vector3;
   rayDir: THREE.Vector3;
   pinchPoint: THREE.Vector3;
@@ -167,7 +174,7 @@ export class XRHandGestureEngine {
   private wristCtx: CanvasRenderingContext2D;
   private wristTex: THREE.CanvasTexture;
   private wristButtons: {
-    action: 'toggle_run' | 'clean_up' | 'recenter' | 'exit_xr';
+    action: WristActionId;
     mesh: THREE.Mesh;
   }[] = [];
   private lastHudKey = '';
@@ -287,46 +294,47 @@ export class XRHandGestureEngine {
     this.wristTex.colorSpace = THREE.SRGBColorSpace;
     this.disposables.push(this.wristTex);
 
-    const hudGeo = new THREE.PlaneGeometry(0.21, 0.055);
+    const hudGeo = new THREE.PlaneGeometry(0.255, 0.056);
     const hudMat = new THREE.MeshBasicMaterial({ map: this.wristTex, side: THREE.DoubleSide });
     this.disposables.push(hudGeo, hudMat);
     const hudMesh = new THREE.Mesh(hudGeo, hudMat);
-    hudMesh.position.set(0, 0.04, 0);
+    hudMesh.position.set(0, 0.044, 0);
     this.wristHudGroup.add(hudMesh);
 
     const wristSpecs: {
-      action: 'toggle_run' | 'clean_up' | 'recenter' | 'exit_xr';
+      action: WristActionId;
       label: string;
       color: string;
     }[] = [
       { action: 'toggle_run', label: 'RUN', color: '#22c55e' },
-      { action: 'clean_up', label: 'CLEAN', color: '#a78bfa' },
-      { action: 'recenter', label: 'CENTER', color: '#38bdf8' },
-      { action: 'exit_xr', label: 'EXIT', color: '#ef4444' },
+      { action: 'cancel_wire', label: 'İPTAL', color: '#fb923c' },
+      { action: 'toggle_delete_mode', label: 'SİL', color: '#ef4444' },
+      { action: 'push_back', label: 'GERİ', color: '#38bdf8' },
+      { action: 'recenter', label: 'HİZALA', color: '#f59e0b' },
     ];
-    const wBtnGeo = new THREE.PlaneGeometry(0.048, 0.028);
+    const wBtnGeo = new THREE.PlaneGeometry(0.048, 0.03);
     this.disposables.push(wBtnGeo);
     wristSpecs.forEach((spec, idx) => {
       const c = document.createElement('canvas');
       c.width = 128;
-      c.height = 72;
+      c.height = 76;
       const cx = c.getContext('2d')!;
       cx.fillStyle = '#111827';
-      cx.fillRect(0, 0, 128, 72);
+      cx.fillRect(0, 0, 128, 76);
       cx.strokeStyle = spec.color;
       cx.lineWidth = 6;
-      cx.strokeRect(3, 3, 122, 66);
+      cx.strokeRect(3, 3, 122, 70);
       cx.fillStyle = spec.color;
-      cx.font = '700 26px "JetBrains Mono", monospace';
+      cx.font = '700 24px "JetBrains Mono", monospace';
       cx.textAlign = 'center';
       cx.textBaseline = 'middle';
-      cx.fillText(spec.label, 64, 36);
+      cx.fillText(spec.label, 64, 38);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
       this.disposables.push(tex, mat);
       const mesh = new THREE.Mesh(wBtnGeo, mat);
-      mesh.position.set(-0.078 + idx * 0.052, -0.005, 0.004);
+      mesh.position.set(-0.102 + idx * 0.051, -0.005, 0.004);
       mesh.userData = { type: 'vrButton', action: spec.action };
       this.wristHudGroup.add(mesh);
       this.wristButtons.push({ action: spec.action, mesh });
@@ -389,22 +397,31 @@ export class XRHandGestureEngine {
     };
   }
 
-  public setHandAimHit(handIndex: number, hitPoint: THREE.Vector3 | null, hitDistance: number, cameraPos: THREE.Vector3) {
+  public setHandAimHit(
+    handIndex: number,
+    hitPoint: THREE.Vector3 | null,
+    hitDistance: number,
+    cameraPos: THREE.Vector3,
+    overrideColorHex?: number,
+  ) {
     const slot = this.slots[handIndex];
     if (!slot || !slot.tracked) return;
     slot.aimRayLine.visible = true;
     slot.aimRayLine.position.copy(slot.smoothedRayOrigin);
-    _vA.copy(slot.smoothedRayOrigin).addScaledVector(slot.smoothedRayDir, Math.min(2.2, hitDistance));
+    _vA.copy(slot.smoothedRayOrigin).addScaledVector(slot.smoothedRayDir, Math.min(2.6, hitDistance));
     slot.aimRayLine.lookAt(_vA);
-    slot.aimRayLine.scale.set(1, 1, Math.min(2.2, hitDistance));
+    slot.aimRayLine.scale.set(1, 1, Math.min(2.6, hitDistance));
 
-    const colorHex = slot.activePinch
-      ? FINGER_COLORS[slot.activePinch]
-      : slot.pinchStrength > 0.35
-        ? FINGER_COLORS[slot.closestFinger]
-        : 0x38bdf8;
+    const colorHex =
+      overrideColorHex !== undefined
+        ? overrideColorHex
+        : slot.activePinch
+          ? FINGER_COLORS[slot.activePinch]
+          : slot.pinchStrength > 0.35
+            ? FINGER_COLORS[slot.closestFinger]
+            : 0x38bdf8;
     slot.aimRayMat.color.setHex(colorHex);
-    slot.aimRayMat.opacity = slot.activePinch ? 0.95 : 0.65;
+    slot.aimRayMat.opacity = slot.activePinch || overrideColorHex !== undefined ? 0.95 : 0.65;
 
     if (hitPoint) {
       slot.aimReticle.visible = true;

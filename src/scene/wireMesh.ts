@@ -70,7 +70,7 @@ export function createWireMesh(
   const curve = buildWireCurve(start, end);
   const r = wireRadiusForType(wire.dataType);
   const geo = new THREE.TubeGeometry(curve, 26, r, 8, false);
-  const hitGeo = new THREE.TubeGeometry(curve, 14, 0.022, 6, false);
+  const hitGeo = new THREE.TubeGeometry(curve, 14, 0.036, 6, false);
 
   const material = new THREE.MeshStandardMaterial({
     color: colorHex,
@@ -139,7 +139,7 @@ export function updateWireEndpoints(
   handle.mesh.geometry.dispose();
   handle.hitMesh.geometry.dispose();
   handle.mesh.geometry = new THREE.TubeGeometry(handle.curve, 26, wireRadiusForType(handle.dataType), 8, false);
-  handle.hitMesh.geometry = new THREE.TubeGeometry(handle.curve, 14, 0.022, 6, false);
+  handle.hitMesh.geometry = new THREE.TubeGeometry(handle.curve, 14, 0.036, 6, false);
 }
 
 export function updateWireExecutionVisuals(
@@ -149,9 +149,14 @@ export function updateWireExecutionVisuals(
   elapsedSec: number,
   isSelected: boolean,
   signalValue: unknown,
+  isHoveredDanger = false,
 ): void {
   const baseColor = DATA_TYPE_COLORS[handle.dataType].num;
-  if (isSelected) {
+  if (isHoveredDanger) {
+    handle.material.color.setHex(0xfef2f2);
+    handle.material.emissive.setHex(0xef4444);
+    handle.material.emissiveIntensity = 1.15;
+  } else if (isSelected) {
     handle.material.color.setHex(0xffffff);
     handle.material.emissive.setHex(0xf59e0b);
     handle.material.emissiveIntensity = 0.85;

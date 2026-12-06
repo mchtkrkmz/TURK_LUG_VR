@@ -4,9 +4,15 @@ import { Language, TRANSLATIONS } from '../i18n/translations';
 export type VRToolbarActionId =
   | 'toggle_run'
   | 'toggle_flow'
-  | 'clean_up'
-  | 'recenter'
+  | 'cancel_wire'
+  | 'toggle_delete_mode'
   | 'exit_xr'
+  | 'push_back'
+  | 'pull_closer'
+  | 'zoom_out'
+  | 'zoom_in'
+  | 'recenter'
+  | 'clean_up'
   | 'add_knob'
   | 'add_scope'
   | 'add_gauge'
@@ -28,6 +34,7 @@ export interface WorkbenchBundle {
   mrRailGroup: THREE.Group;
   vrToolbarGroup: THREE.Group;
   vrButtons: VRToolbarButton[];
+  vrConsoleHandle: THREE.Mesh;
   setMRMode: (mrActive: boolean, scene: THREE.Scene, renderer: THREE.WebGLRenderer) => void;
   updateVRToolbarState: (
     isRunning: boolean,
@@ -36,6 +43,9 @@ export interface WorkbenchBundle {
     hoveredAction?: VRToolbarActionId | null,
     gestureStatus?: string,
     gestureAccent?: string,
+    deleteMode?: boolean,
+    hasPendingWire?: boolean,
+    zoomPercent?: number,
   ) => void;
   dispose: () => void;
 }
@@ -158,6 +168,7 @@ function paintVRHeader(
   h: number,
   statusText: string,
   accent: string,
+  zoomPercent: number,
 ) {
   ctx.fillStyle = '#090d15';
   ctx.fillRect(0, 0, w, h);
@@ -174,12 +185,12 @@ function paintVRHeader(
   ctx.fillStyle = accent;
   ctx.font = '700 24px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
-  ctx.fillText(statusText, w / 2 + 20, h / 2);
+  ctx.fillText(statusText, w / 2, h / 2);
 
-  ctx.fillStyle = '#64748b';
-  ctx.font = '600 18px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.textAlign = 'right';
-  ctx.fillText('QUEST 3 HAND / XR', w - 24, h / 2);
+  ctx.fillText(`ZOOM ${Math.round(zoomPercent)}%`, w - 24, h / 2);
 }
 
 export function createWorkbenchAndLighting(
@@ -353,50 +364,77 @@ export function createWorkbenchAndLighting(
   mrRailGroup.add(mrFrame);
   scene.add(mrRailGroup);
 
-  // --- Upgraded 2-Row Ergonomic 3D VR/MR Floating Console (Poke + Pinch + Raycastable) ---
+  // --- Upgraded 3-Row Ergonomic 3D VR/MR Floating Console (Poke + Pinch + Grab Handle) ---
   const vrToolbarGroup = new THREE.Group();
-  vrToolbarGroup.position.set(0.05, 0.87, 0.2);
+  vrToolbarGroup.position.set(0.05, 0.87, 0.22);
   vrToolbarGroup.rotation.x = -0.44;
   vrToolbarGroup.visible = false;
 
-  const barBackingGeo = new THREE.BoxGeometry(1.26, 0.255, 0.022);
+  const barBackingGeo = new THREE.BoxGeometry(1.32, 0.365, 0.024);
   const barBackingMat = new THREE.MeshStandardMaterial({
     color: 0x0b1019,
     roughness: 0.55,
     metalness: 0.35,
   });
-  const barTrimGeo = new THREE.BoxGeometry(1.26, 0.01, 0.026);
+  const barTrimGeo = new THREE.BoxGeometry(1.32, 0.01, 0.028);
   const barTrimMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
   disposables.push(barBackingGeo, barBackingMat, barTrimGeo, barTrimMat);
   const barBacking = new THREE.Mesh(barBackingGeo, barBackingMat);
   const barTrim = new THREE.Mesh(barTrimGeo, barTrimMat);
-  barTrim.position.set(0, 0.125, 0);
+  barTrim.position.set(0, 0.18, 0);
   vrToolbarGroup.add(barBacking, barTrim);
+
+  // Bottom Console Grab Handle (Pinch or Trigger to move the 3D Console anywhere in VR/MR)
+  const handleGeo = new THREE.BoxGeometry(0.46, 0.026, 0.032);
+  const handleMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.22,
+    roughness: 0.3,
+    metalness: 0.65,
+  });
+  disposables.push(handleGeo, handleMat);
+  const vrConsoleHandle = new THREE.Mesh(handleGeo, handleMat);
+  vrConsoleHandle.position.set(0, -0.202, 0.012);
+  vrConsoleHandle.userData = { type: 'vrConsoleHandle' };
+  vrToolbarGroup.add(vrConsoleHandle);
 
   // Live Status Header Strip inside 3D XR Console
   const headerCanvas = document.createElement('canvas');
   headerCanvas.width = 1024;
   headerCanvas.height = 72;
   const headerCtx = headerCanvas.getContext('2d')!;
-  paintVRHeader(headerCtx, 1024, 72, '5-FINGER HAND READY', '#38bdf8');
+  paintVRHeader(headerCtx, 1024, 72, '5-FINGER HAND READY', '#38bdf8', 100);
   const headerTex = new THREE.CanvasTexture(headerCanvas);
   headerTex.colorSpace = THREE.SRGBColorSpace;
-  const headerGeo = new THREE.PlaneGeometry(1.22, 0.044);
+  const headerGeo = new THREE.PlaneGeometry(1.28, 0.044);
   const headerMat = new THREE.MeshBasicMaterial({ map: headerTex });
   disposables.push(headerTex, headerGeo, headerMat);
   const headerMesh = new THREE.Mesh(headerGeo, headerMat);
-  headerMesh.position.set(0, 0.095, 0.013);
+  headerMesh.position.set(0, 0.148, 0.014);
   vrToolbarGroup.add(headerMesh);
 
+  // Row 1: Run, Flow, Cancel Wire, Delete Mode, Exit XR
   const row1Specs: { id: VRToolbarActionId; label: string; accent: string }[] = [
     { id: 'toggle_run', label: 'DURAKLAT', accent: '#22c55e' },
     { id: 'toggle_flow', label: 'AKIŞ: AÇIK', accent: '#f59e0b' },
-    { id: 'clean_up', label: 'DÜZENLE', accent: '#a78bfa' },
-    { id: 'recenter', label: 'HİZALA', accent: '#38bdf8' },
-    { id: 'exit_xr', label: 'XR ÇIKIŞ', accent: '#ef4444' },
+    { id: 'cancel_wire', label: 'KABLO İPTAL', accent: '#fb923c' },
+    { id: 'toggle_delete_mode', label: 'SİL MODU', accent: '#ef4444' },
+    { id: 'exit_xr', label: 'XR ÇIKIŞ', accent: '#f43f5e' },
   ];
 
+  // Row 2: Spatial Ergonomics (Push Back, Pull Closer, Zoom -, Zoom +, Align/Recenter, Clean Up)
   const row2Specs: { id: VRToolbarActionId; label: string; accent: string }[] = [
+    { id: 'push_back', label: 'GERİ İT', accent: '#38bdf8' },
+    { id: 'pull_closer', label: 'YAKLAŞTIR', accent: '#06b6d4' },
+    { id: 'zoom_out', label: 'ZOOM -', accent: '#60a5fa' },
+    { id: 'zoom_in', label: 'ZOOM +', accent: '#34d399' },
+    { id: 'recenter', label: 'HİZALA', accent: '#f59e0b' },
+    { id: 'clean_up', label: 'DÜZENLE', accent: '#a78bfa' },
+  ];
+
+  // Row 3: Quick LabVIEW Block Spawners
+  const row3Specs: { id: VRToolbarActionId; label: string; accent: string }[] = [
     { id: 'add_knob', label: '+ KADRAN', accent: '#f97316' },
     { id: 'add_scope', label: '+ OSİLOSKOP', accent: '#34d399' },
     { id: 'add_gauge', label: '+ GÖSTERGE', accent: '#fbbf24' },
@@ -406,9 +444,10 @@ export function createWorkbenchAndLighting(
   ];
 
   const vrButtons: VRToolbarButton[] = [];
-  const row1BtnGeo = new THREE.PlaneGeometry(0.228, 0.078);
-  const row2BtnGeo = new THREE.PlaneGeometry(0.19, 0.072);
-  disposables.push(row1BtnGeo, row2BtnGeo);
+  const row1BtnGeo = new THREE.PlaneGeometry(0.24, 0.08);
+  const row2BtnGeo = new THREE.PlaneGeometry(0.2, 0.076);
+  const row3BtnGeo = new THREE.PlaneGeometry(0.2, 0.074);
+  disposables.push(row1BtnGeo, row2BtnGeo, row3BtnGeo);
 
   const buildButtonRow = (
     specs: { id: VRToolbarActionId; label: string; accent: string }[],
@@ -431,7 +470,7 @@ export function createWorkbenchAndLighting(
       disposables.push(texture, mat);
 
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(startX + i * spacingX, yPos, 0.014);
+      mesh.position.set(startX + i * spacingX, yPos, 0.015);
       mesh.userData = { type: 'vrButton', action: spec.id };
       vrToolbarGroup.add(mesh);
 
@@ -446,8 +485,9 @@ export function createWorkbenchAndLighting(
     });
   };
 
-  buildButtonRow(row1Specs, row1BtnGeo, 0.022, 0.244, 0);
-  buildButtonRow(row2Specs, row2BtnGeo, -0.068, 0.203, 1);
+  buildButtonRow(row1Specs, row1BtnGeo, 0.074, 0.256, 0);
+  buildButtonRow(row2Specs, row2BtnGeo, -0.022, 0.213, 1);
+  buildButtonRow(row3Specs, row3BtnGeo, -0.114, 0.213, 2);
 
   scene.add(vrToolbarGroup);
 
@@ -481,23 +521,45 @@ export function createWorkbenchAndLighting(
     hoveredAction: VRToolbarActionId | null = null,
     gestureStatus?: string,
     gestureAccent = '#38bdf8',
+    deleteMode = false,
+    hasPendingWire = false,
+    zoomPercent = 100,
   ) => {
-    const statusText =
-      gestureStatus || (lang === 'tr' ? '5 PARMAK EL TAKİBİ HAZIR' : '5-FINGER HAND READY');
-    const renderKey = `${isRunning}|${highlightFlow}|${lang}|${hoveredAction ?? ''}|${statusText}|${gestureAccent}`;
+    const roundedZoom = Math.round(zoomPercent);
+    const statusText = deleteMode
+      ? lang === 'tr'
+        ? 'SİL MODU AKTİF — KABLO / BLOĞA DOKUN'
+        : 'DELETE MODE — TAP WIRE OR BLOCK'
+      : hasPendingWire
+        ? lang === 'tr'
+          ? 'KABLO ÇEKİLİYOR — HEDEF PORTA DOKUN'
+          : 'WIRING — TAP TARGET TERMINAL'
+        : gestureStatus || (lang === 'tr' ? '5 PARMAK EL TAKİBİ HAZIR' : '5-FINGER HAND READY');
+    const finalAccent = deleteMode ? '#ef4444' : hasPendingWire ? '#fb923c' : gestureAccent;
+    const renderKey = `${isRunning}|${highlightFlow}|${lang}|${hoveredAction ?? ''}|${statusText}|${finalAccent}|${deleteMode}|${hasPendingWire}|${roundedZoom}`;
     if (renderKey === lastToolbarRenderKey) return;
     lastToolbarRenderKey = renderKey;
 
-    paintVRHeader(headerCtx, 1024, 72, statusText, gestureAccent);
+    paintVRHeader(headerCtx, 1024, 72, statusText, finalAccent, roundedZoom);
     headerTex.needsUpdate = true;
 
     const t = TRANSLATIONS[lang];
     const map: Record<VRToolbarActionId, { label: string; active: boolean; accent: string }> = {
       toggle_run: { label: isRunning ? t.vrPause : t.vrRun, active: isRunning, accent: '#22c55e' },
       toggle_flow: { label: highlightFlow ? t.vrFlowOn : t.vrFlowOff, active: highlightFlow, accent: '#f59e0b' },
+      cancel_wire: { label: t.vrCancelWire, active: hasPendingWire, accent: '#fb923c' },
+      toggle_delete_mode: {
+        label: deleteMode ? t.vrDeleteModeOn : t.vrDeleteModeOff,
+        active: deleteMode,
+        accent: '#ef4444',
+      },
+      exit_xr: { label: t.vrExit, active: false, accent: '#f43f5e' },
+      push_back: { label: t.vrPushBack, active: false, accent: '#38bdf8' },
+      pull_closer: { label: t.vrPullCloser, active: false, accent: '#06b6d4' },
+      zoom_out: { label: t.vrZoomOut, active: false, accent: '#60a5fa' },
+      zoom_in: { label: t.vrZoomIn, active: false, accent: '#34d399' },
+      recenter: { label: t.vrRecenter, active: false, accent: '#f59e0b' },
       clean_up: { label: t.vrCleanUp, active: false, accent: '#a78bfa' },
-      recenter: { label: t.vrRecenter, active: false, accent: '#38bdf8' },
-      exit_xr: { label: t.vrExit, active: false, accent: '#ef4444' },
       add_knob: { label: t.vrAddKnob, active: false, accent: '#f97316' },
       add_scope: { label: t.vrAddScope, active: false, accent: '#34d399' },
       add_gauge: { label: t.vrAddGauge, active: false, accent: '#fbbf24' },
@@ -519,6 +581,7 @@ export function createWorkbenchAndLighting(
     mrRailGroup,
     vrToolbarGroup,
     vrButtons,
+    vrConsoleHandle,
     setMRMode,
     updateVRToolbarState,
     dispose: () => {

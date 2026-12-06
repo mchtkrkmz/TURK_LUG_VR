@@ -89,8 +89,9 @@ export interface SpatialEngineCallbacks {
 }
 
 interface PendingWire {
-  fromNodeId: string;
-  fromPortId: string;
+  nodeId: string;
+  portId: string;
+  direction: 'in' | 'out';
   dataType: DataType;
 }
 
@@ -103,6 +104,13 @@ interface XRGrabState {
 interface XRHandGrabState {
   handIndex: number;
   nodeId: string;
+  grabDist: number;
+  worldOffset: THREE.Vector3;
+}
+
+interface XRConsoleGrabState {
+  source: 'hand' | 'controller';
+  index: number;
   grabDist: number;
   worldOffset: THREE.Vector3;
 }
@@ -194,7 +202,16 @@ export class SpatialVIEngine {
   private handEngine: XRHandGestureEngine | null = null;
   private xrGrabs = new Map<number, XRGrabState>();
   private xrHandGrabs = new Map<number, XRHandGrabState>();
+  private xrConsoleGrab: XRConsoleGrabState | null = null;
   private xrPendingWireByCtrl = new Map<number, PendingWire>();
+  private xrDeleteMode = false;
+  private xrHoveredWireId: string | null = null;
+  private xrAutoRecenterFrames = 0;
+  private xrTargetActive = false;
+  private xrTargetPos = new THREE.Vector3();
+  private xrTargetScale = 1;
+  private xrTargetYaw = 0;
+  private xrGamepadBtnPrev = new Map<string, boolean>();
   private twoHandPrev = {
     active: false,
     midpoint: new THREE.Vector3(),
@@ -434,14 +451,30 @@ export class SpatialVIEngine {
     return this.raycastFromRay(_rayOrigin, _rayDir, targets);
   }
 
+  private cancelAllPendingWires(withSound = true) {
+    const hadAny = this.pendingWire !== null || this.xrPendingWireByCtrl.size > 0;
+    this.pendingWire = null;
+    this.xrPendingWireByCtrl.clear();
+    this.previewWire.hide();
+    if (hadAny && withSound) {
+      spatialAudio.playDelete();
+    }
+  }
+
+  private getAnyPendingXRWire(): { ctrlIdx: number; pending: PendingWire } | null {
+    for (const [ctrlIdx, pending] of this.xrPendingWireByCtrl.entries()) {
+      return { ctrlIdx, pending };
+    }
+    return null;
+  }
+
   private onXRSelectStart(ctrlIdx: number) {
     // When Quest 3 bare hands are tracked, XRHandGestureEngine owns pinch discrimination cleanly
     if (this.handEngine?.isHandTracked(ctrlIdx)) return;
 
     const hits = this.raycastFromXRController(ctrlIdx);
     if (hits.length === 0) {
-      this.xrPendingWireByCtrl.delete(ctrlIdx);
-      this.previewWire.hide();
+      this.cancelAllPendingWires(true);
       return;
     }
 
@@ -450,6 +483,47 @@ export class SpatialVIEngine {
 
     if (ud.type === 'vrButton') {
       this.handleVRToolbarAction(ud.action as VRToolbarActionId);
+      return;
+    }
+
+    if (ud.type === 'vrConsoleHandle') {
+      const ctrl = this.controllers[ctrlIdx];
+      if (ctrl) {
+        _rotMat.identity().extractRotation(ctrl.matrixWorld);
+        _rayOrigin.setFromMatrixPosition(ctrl.matrixWorld);
+        _rayDir.set(0, 0, -1).applyMatrix4(_rotMat).normalize();
+        _vB.copy(_rayOrigin).addScaledVector(_rayDir, hit.distance);
+        this.xrConsoleGrab = {
+          source: 'controller',
+          index: ctrlIdx,
+          grabDist: Math.max(0.28, Math.min(1.6, hit.distance)),
+          worldOffset: this.workbench.vrToolbarGroup.position.clone().sub(_vB),
+        };
+        spatialAudio.playSwitchClick(true);
+      }
+      return;
+    }
+
+    // Delete Mode: Trigger on any wire, port, or block immediately removes it
+    if (this.xrDeleteMode) {
+      if (ud.type === 'wire') {
+        this.deleteWire(ud.wireId);
+        return;
+      }
+      if (ud.type === 'port') {
+        this.deleteWiresForPort(ud.nodeId, ud.portId);
+        return;
+      }
+      if (ud.type === 'nodeBody' || ud.type === 'switchToggle') {
+        this.deleteNode(ud.nodeId);
+        return;
+      }
+    }
+
+    if (ud.type === 'wire') {
+      this.selectedWireId = ud.wireId;
+      this.callbacks.onSelectWire(ud.wireId);
+      spatialAudio.playSwitchClick(true);
       return;
     }
 
@@ -464,6 +538,7 @@ export class SpatialVIEngine {
     }
 
     if (ud.type === 'nodeBody') {
+      this.cancelAllPendingWires(false);
       this.selectNode(ud.nodeId);
       const handle = this.nodeMeshes.get(ud.nodeId);
       const ctrl = this.controllers[ctrlIdx];
@@ -481,6 +556,9 @@ export class SpatialVIEngine {
 
   private onXRSelectEnd(ctrlIdx: number) {
     if (this.handEngine?.isHandTracked(ctrlIdx)) return;
+    if (this.xrConsoleGrab?.source === 'controller' && this.xrConsoleGrab.index === ctrlIdx) {
+      this.xrConsoleGrab = null;
+    }
     const grab = this.xrGrabs.get(ctrlIdx);
     if (grab) {
       this.xrGrabs.delete(ctrlIdx);
@@ -492,10 +570,17 @@ export class SpatialVIEngine {
   private onXRSqueezeStart(ctrlIdx: number) {
     if (this.handEngine?.isHandTracked(ctrlIdx)) return;
     const hits = this.raycastFromXRController(ctrlIdx);
-    if (hits.length > 0 && hits[0].object.userData.type === 'wire') {
-      this.deleteWire(hits[0].object.userData.wireId);
-    } else if (hits.length > 0 && hits[0].object.userData.type === 'nodeBody') {
-      this.quickStepXRNode(hits[0].object.userData.nodeId);
+    if (hits.length === 0) {
+      this.cancelAllPendingWires(true);
+      return;
+    }
+    const ud = hits[0].object.userData;
+    if (ud.type === 'wire') {
+      this.deleteWire(ud.wireId);
+    } else if (ud.type === 'port') {
+      this.deleteWiresForPort(ud.nodeId, ud.portId);
+    } else if (ud.type === 'nodeBody') {
+      this.quickStepXRNode(ud.nodeId);
     }
   }
 
@@ -525,6 +610,8 @@ export class SpatialVIEngine {
       if (ud.type === 'vrButton') {
         this.handleVRToolbarAction(ud.action as VRToolbarActionId);
         spatialAudio.playSwitchClick(true);
+      } else if (this.xrDeleteMode && ud.type === 'port') {
+        this.deleteWiresForPort(ud.nodeId, ud.portId);
       } else if (ud.type === 'switchToggle') {
         this.toggleSwitchNode(ud.nodeId);
       } else if (ud.type === 'port') {
@@ -547,17 +634,24 @@ export class SpatialVIEngine {
         return;
       }
 
-      // Middle finger + Thumb => LabVIEW Quick Action (Auto-create Indicator/Control, Delete Wire, Step Knob)
+      // Middle finger + Thumb => Quick Action: Cancel wire in air, Delete hovered wire, Auto-create on port, Step knob
       if (ev.finger === 'middle') {
         const hits = this.raycastFromRay(ev.rayOrigin, ev.rayDir);
-        if (hits.length === 0) return;
+        if (hits.length === 0) {
+          this.cancelAllPendingWires(true);
+          return;
+        }
         const ud = hits[0].object.userData;
-        if (ud.type === 'port') {
-          const role = ud.direction === 'out' ? 'indicator' : 'control';
-          this.createTerminalCompanion(ud.nodeId, ud.portId, role);
-          spatialAudio.playNodeSpawn();
-        } else if (ud.type === 'wire') {
+        if (ud.type === 'wire') {
           this.deleteWire(ud.wireId);
+        } else if (ud.type === 'port') {
+          if (this.xrDeleteMode) {
+            this.deleteWiresForPort(ud.nodeId, ud.portId);
+          } else {
+            const role = ud.direction === 'out' ? 'indicator' : 'control';
+            this.createTerminalCompanion(ud.nodeId, ud.portId, role);
+            spatialAudio.playNodeSpawn();
+          }
         } else if (ud.type === 'switchToggle') {
           this.toggleSwitchNode(ud.nodeId);
         } else if (ud.type === 'nodeBody') {
@@ -568,18 +662,19 @@ export class SpatialVIEngine {
         return;
       }
 
-      // Index finger + Thumb => Primary Select / Grab / Wire / Console Press
+      // Index finger + Thumb => Primary Select / Grab / Wire / Console Press / Delete (when Delete Mode is ON)
       if (ev.finger === 'index') {
-        // If both hands are now index-pinching simultaneously, switch smoothly to 2-hand workspace transform
+        // If both hands are now index-pinching simultaneously, switch smoothly to 2-hand workspace move/scale/push-pull
         if (this.handEngine?.twoHandState.active) {
           this.xrHandGrabs.clear();
+          this.xrConsoleGrab = null;
+          this.xrTargetActive = false;
           return;
         }
 
         const hits = this.raycastFromRay(ev.rayOrigin, ev.rayDir);
         if (hits.length === 0) {
-          this.xrPendingWireByCtrl.delete(ev.handIndex);
-          this.previewWire.hide();
+          this.cancelAllPendingWires(true);
           return;
         }
 
@@ -588,6 +683,41 @@ export class SpatialVIEngine {
 
         if (ud.type === 'vrButton') {
           this.handleVRToolbarAction(ud.action as VRToolbarActionId);
+          spatialAudio.playSwitchClick(true);
+          return;
+        }
+
+        if (ud.type === 'vrConsoleHandle') {
+          _vB.copy(ev.rayOrigin).addScaledVector(ev.rayDir, hit.distance);
+          this.xrConsoleGrab = {
+            source: 'hand',
+            index: ev.handIndex,
+            grabDist: Math.max(0.28, Math.min(1.6, hit.distance)),
+            worldOffset: this.workbench.vrToolbarGroup.position.clone().sub(_vB),
+          };
+          spatialAudio.playSwitchClick(true);
+          return;
+        }
+
+        // Delete Mode: Index pinch on any wire, port, or block immediately deletes it
+        if (this.xrDeleteMode) {
+          if (ud.type === 'wire') {
+            this.deleteWire(ud.wireId);
+            return;
+          }
+          if (ud.type === 'port') {
+            this.deleteWiresForPort(ud.nodeId, ud.portId);
+            return;
+          }
+          if (ud.type === 'nodeBody' || ud.type === 'switchToggle') {
+            this.deleteNode(ud.nodeId);
+            return;
+          }
+        }
+
+        if (ud.type === 'wire') {
+          this.selectedWireId = ud.wireId;
+          this.callbacks.onSelectWire(ud.wireId);
           spatialAudio.playSwitchClick(true);
           return;
         }
@@ -603,6 +733,7 @@ export class SpatialVIEngine {
         }
 
         if (ud.type === 'nodeBody') {
+          this.cancelAllPendingWires(false);
           this.selectNode(ud.nodeId);
           const nh = this.nodeMeshes.get(ud.nodeId);
           if (nh) {
@@ -612,7 +743,7 @@ export class SpatialVIEngine {
             this.xrHandGrabs.set(ev.handIndex, {
               handIndex: ev.handIndex,
               nodeId: ud.nodeId,
-              grabDist: Math.max(0.25, Math.min(2.4, hit.distance)),
+              grabDist: Math.max(0.25, Math.min(2.6, hit.distance)),
               worldOffset,
             });
             spatialAudio.playSwitchClick(true);
@@ -623,6 +754,9 @@ export class SpatialVIEngine {
     }
 
     if (ev.type === 'pinch_end' && ev.finger === 'index') {
+      if (this.xrConsoleGrab?.source === 'hand' && this.xrConsoleGrab.index === ev.handIndex) {
+        this.xrConsoleGrab = null;
+      }
       const grab = this.xrHandGrabs.get(ev.handIndex);
       if (grab) {
         this.xrHandGrabs.delete(ev.handIndex);
@@ -632,6 +766,10 @@ export class SpatialVIEngine {
     }
   }
 
+  /**
+   * Bi-directional spatial wiring: start from either an OUTPUT or INPUT terminal,
+   * finish with either hand on an opposite-direction terminal, or tap the same port to cancel!
+   */
   private handleXRPortSelect(
     ctrlIdx: number,
     nodeId: string,
@@ -639,27 +777,85 @@ export class SpatialVIEngine {
     direction: 'in' | 'out',
     dataType: DataType,
   ) {
-    const existing = this.xrPendingWireByCtrl.get(ctrlIdx);
-    if (!existing) {
-      if (direction === 'out') {
-        this.xrPendingWireByCtrl.set(ctrlIdx, { fromNodeId: nodeId, fromPortId: portId, dataType });
-        spatialAudio.playSwitchClick(true);
-      } else {
-        spatialAudio.playWireError();
-      }
+    const active = this.getAnyPendingXRWire();
+    if (!active) {
+      this.xrPendingWireByCtrl.set(ctrlIdx, { nodeId, portId, direction, dataType });
+      spatialAudio.playSwitchClick(true);
       return;
     }
 
-    if (direction === 'in') {
-      this.attemptWireConnection(existing.fromNodeId, existing.fromPortId, nodeId, portId);
-      this.xrPendingWireByCtrl.delete(ctrlIdx);
-      this.previewWire.hide();
+    const { pending } = active;
+    // Tapping the same terminal cancels the pending wire cleanly
+    if (pending.nodeId === nodeId && pending.portId === portId) {
+      this.cancelAllPendingWires(true);
+      return;
+    }
+
+    if (pending.direction !== direction) {
+      const outNode = pending.direction === 'out' ? pending.nodeId : nodeId;
+      const outPort = pending.direction === 'out' ? pending.portId : portId;
+      const inNode = pending.direction === 'in' ? pending.nodeId : nodeId;
+      const inPort = pending.direction === 'in' ? pending.portId : portId;
+      this.attemptWireConnection(outNode, outPort, inNode, inPort);
+      this.cancelAllPendingWires(false);
     } else {
-      this.xrPendingWireByCtrl.set(ctrlIdx, { fromNodeId: nodeId, fromPortId: portId, dataType });
+      // Switch wire start to the newly tapped port
+      this.xrPendingWireByCtrl.clear();
+      this.xrPendingWireByCtrl.set(ctrlIdx, { nodeId, portId, direction, dataType });
+      spatialAudio.playSwitchClick(true);
     }
   }
 
-  public recenterXRWorkspace() {
+  private ensureXRTargetsSynced() {
+    if (!this.xrTargetActive) {
+      this.xrTargetPos.copy(this.workspaceRoot.position);
+      this.xrTargetScale = this.workspaceRoot.scale.x;
+      this.xrTargetYaw = this.workspaceRoot.rotation.y;
+      this.xrTargetActive = true;
+    }
+  }
+
+  /** Push the entire 3D diagram away (+deltaMeters) or pull it closer (-deltaMeters) along headset gaze */
+  public pushWorkspaceDepth(deltaMeters: number) {
+    const xrCam = this.renderer.xr.getCamera();
+    xrCam.getWorldPosition(_vA);
+    xrCam.getWorldDirection(_vB);
+    _vB.y = 0;
+    if (_vB.lengthSq() < 1e-4) _vB.set(0, 0, -1);
+    _vB.normalize();
+
+    this.ensureXRTargetsSynced();
+    const candidate = this.xrTargetPos.clone().addScaledVector(_vB, deltaMeters);
+    // Keep diagram comfortably in front of the user between 0.35m and 4.2m
+    const forwardDist = candidate.clone().sub(_vA).dot(_vB);
+    if (forwardDist < 0.35 && deltaMeters < 0) {
+      spatialAudio.playWireError();
+      return;
+    }
+    if (forwardDist > 4.2 && deltaMeters > 0) {
+      spatialAudio.playWireError();
+      return;
+    }
+    this.xrTargetPos.copy(candidate);
+    spatialAudio.playSwitchClick(true);
+  }
+
+  /** Smoothly scale the 3D diagram larger (Zoom +) or smaller (Zoom -) while keeping eye-level height stable */
+  public zoomWorkspace(factor: number) {
+    this.ensureXRTargetsSynced();
+    const prevScale = this.xrTargetScale;
+    const nextScale = THREE.MathUtils.clamp(prevScale * factor, 0.45, 2.2);
+    if (Math.abs(nextScale - prevScale) < 1e-4) {
+      spatialAudio.playWireError();
+      return;
+    }
+    // Keep local diagram vertical center (y ≈ 1.32) stationary in world height while zooming
+    this.xrTargetPos.y += (prevScale - nextScale) * 1.32;
+    this.xrTargetScale = nextScale;
+    spatialAudio.playSwitchClick(true);
+  }
+
+  public recenterXRWorkspace(immediate = false) {
     const xrCam = this.renderer.xr.getCamera();
     xrCam.getWorldPosition(_vA);
     xrCam.getWorldDirection(_vB);
@@ -669,25 +865,35 @@ export class SpatialVIEngine {
 
     const yaw = Math.atan2(-_vB.x, -_vB.z);
 
-    // Position the entire 3D diagram ~0.95m in front of the headset at comfortable eye/chest height
-    this.workspaceRoot.scale.setScalar(1);
-    this.workspaceRoot.rotation.set(0, yaw, 0);
-    this.workspaceRoot.position.set(
-      _vA.x + _vB.x * 0.95,
-      Math.max(-0.4, _vA.y - 1.32),
-      _vA.z + _vB.z * 0.95,
+    this.xrTargetScale = 1;
+    this.xrTargetYaw = yaw;
+    this.xrTargetPos.set(
+      _vA.x + _vB.x * 1.05,
+      Math.max(-0.45, _vA.y - 1.32),
+      _vA.z + _vB.z * 1.05,
     );
-    this.workspaceRoot.updateMatrixWorld(true);
 
-    // Position the ergonomic 2-row 3D XR control deck within easy finger-poke reach
+    if (immediate) {
+      this.xrTargetActive = false;
+      this.workspaceRoot.scale.setScalar(1);
+      this.workspaceRoot.rotation.set(0, yaw, 0);
+      this.workspaceRoot.position.copy(this.xrTargetPos);
+      this.workspaceRoot.updateMatrixWorld(true);
+    } else {
+      this.xrTargetActive = true;
+    }
+
+    // Place ergonomic 3-row 3D XR control deck within easy finger-poke reach
     this.workbench.vrToolbarGroup.position.set(
       _vA.x + _vB.x * 0.56,
-      Math.max(0.62, _vA.y - 0.36),
+      Math.max(0.62, _vA.y - 0.38),
       _vA.z + _vB.z * 0.56,
     );
     this.workbench.vrToolbarGroup.rotation.order = 'YXZ';
     this.workbench.vrToolbarGroup.rotation.set(-0.42, yaw, 0);
-    spatialAudio.playSwitchClick(true);
+    if (!immediate) {
+      spatialAudio.playSwitchClick(true);
+    }
   }
 
   private handleVRToolbarAction(action: VRToolbarActionId) {
@@ -700,11 +906,33 @@ export class SpatialVIEngine {
         this.setHighlightFlow(!this.highlightFlow);
         spatialAudio.playSwitchClick(this.highlightFlow);
         break;
-      case 'clean_up':
-        this.cleanUpCurrentDiagram('wide');
+      case 'cancel_wire':
+        this.cancelAllPendingWires(true);
+        break;
+      case 'toggle_delete_mode':
+        this.xrDeleteMode = !this.xrDeleteMode;
+        if (this.xrDeleteMode) {
+          this.cancelAllPendingWires(false);
+        }
+        spatialAudio.playSwitchClick(this.xrDeleteMode);
+        break;
+      case 'push_back':
+        this.pushWorkspaceDepth(0.32);
+        break;
+      case 'pull_closer':
+        this.pushWorkspaceDepth(-0.28);
+        break;
+      case 'zoom_out':
+        this.zoomWorkspace(0.84);
+        break;
+      case 'zoom_in':
+        this.zoomWorkspace(1.19);
         break;
       case 'recenter':
-        this.recenterXRWorkspace();
+        this.recenterXRWorkspace(false);
+        break;
+      case 'clean_up':
+        this.cleanUpCurrentDiagram('wide');
         break;
       case 'add_knob':
         this.addNode('numeric_knob');
@@ -796,16 +1024,36 @@ export class SpatialVIEngine {
 
       const isMR = mode === 'immersive-ar';
       this.xrMode = isMR ? 'mr' : 'vr';
+      this.xrDeleteMode = false;
+      this.xrHoveredWireId = null;
+      this.xrAutoRecenterFrames = 6;
+      this.xrTargetActive = false;
       this.workbench.setMRMode(isMR, this.scene, this.renderer);
       this.workbench.vrToolbarGroup.visible = true;
-      this.workbench.updateVRToolbarState(this.isRunning, this.highlightFlow, this.lang);
+      this.workbench.updateVRToolbarState(
+        this.isRunning,
+        this.highlightFlow,
+        this.lang,
+        null,
+        undefined,
+        undefined,
+        false,
+        false,
+        100,
+      );
 
       session.addEventListener('end', () => {
         this.activeXRSession = null;
         this.xrMode = 'desktop';
         this.xrGrabs.clear();
         this.xrHandGrabs.clear();
+        this.xrConsoleGrab = null;
         this.xrPendingWireByCtrl.clear();
+        this.xrDeleteMode = false;
+        this.xrHoveredWireId = null;
+        this.xrTargetActive = false;
+        this.xrAutoRecenterFrames = 0;
+        this.xrGamepadBtnPrev.clear();
         this.twoHandPrev.active = false;
         this.handEngine?.hideAll();
         this.previewWire.hide();
@@ -813,7 +1061,7 @@ export class SpatialVIEngine {
         this.workspaceRoot.position.set(0, 0, 0);
         this.workspaceRoot.rotation.set(0, 0, 0);
         this.workspaceRoot.scale.setScalar(1);
-        this.workbench.vrToolbarGroup.position.set(0.05, 0.87, 0.2);
+        this.workbench.vrToolbarGroup.position.set(0.05, 0.87, 0.22);
         this.workbench.vrToolbarGroup.rotation.set(-0.44, 0, 0);
         this.workbench.vrToolbarGroup.visible = false;
         this.workbench.setMRMode(this.mrPreviewDesktop, this.scene, this.renderer);
@@ -1470,6 +1718,7 @@ export class SpatialVIEngine {
       for (const btn of this.workbench.vrButtons) {
         list.push(btn.mesh);
       }
+      list.push(this.workbench.vrConsoleHandle);
     }
     return list;
   }
@@ -1588,34 +1837,34 @@ export class SpatialVIEngine {
 
     if (ud.type === 'port') {
       if (!this.pendingWire) {
-        if (ud.direction === 'out') {
+        this.pendingWire = {
+          nodeId: ud.nodeId,
+          portId: ud.portId,
+          direction: ud.direction,
+          dataType: ud.dataType,
+        };
+        spatialAudio.playSwitchClick(true);
+        this.callbacks.onToast(t.toastWireTarget, 'info');
+      } else {
+        if (this.pendingWire.nodeId === ud.nodeId && this.pendingWire.portId === ud.portId) {
+          this.cancelAllPendingWires(true);
+          return;
+        }
+        if (this.pendingWire.direction !== ud.direction) {
+          const outNode = this.pendingWire.direction === 'out' ? this.pendingWire.nodeId : ud.nodeId;
+          const outPort = this.pendingWire.direction === 'out' ? this.pendingWire.portId : ud.portId;
+          const inNode = this.pendingWire.direction === 'in' ? this.pendingWire.nodeId : ud.nodeId;
+          const inPort = this.pendingWire.direction === 'in' ? this.pendingWire.portId : ud.portId;
+          this.attemptWireConnection(outNode, outPort, inNode, inPort);
+          this.cancelAllPendingWires(false);
+        } else {
           this.pendingWire = {
-            fromNodeId: ud.nodeId,
-            fromPortId: ud.portId,
+            nodeId: ud.nodeId,
+            portId: ud.portId,
+            direction: ud.direction,
             dataType: ud.dataType,
           };
           spatialAudio.playSwitchClick(true);
-          this.callbacks.onToast(t.toastWireTarget, 'info');
-        } else {
-          spatialAudio.playWireError();
-          this.callbacks.onToast(t.toastWireStartOut, 'warn');
-        }
-      } else {
-        if (ud.direction === 'in') {
-          this.attemptWireConnection(
-            this.pendingWire.fromNodeId,
-            this.pendingWire.fromPortId,
-            ud.nodeId,
-            ud.portId,
-          );
-          this.pendingWire = null;
-          this.previewWire.hide();
-        } else {
-          this.pendingWire = {
-            fromNodeId: ud.nodeId,
-            fromPortId: ud.portId,
-            dataType: ud.dataType,
-          };
         }
       }
       return;
@@ -1705,11 +1954,15 @@ export class SpatialVIEngine {
 
     if (this.pendingWire) {
       this.raycaster.setFromCamera(this.pointerNDC, this.camera);
-      if (this.getPortLocalWorkspacePosition(this.pendingWire.fromNodeId, this.pendingWire.fromPortId, _vA)) {
+      if (this.getPortLocalWorkspacePosition(this.pendingWire.nodeId, this.pendingWire.portId, _vA)) {
         this.camera.getWorldDirection(_vC).negate();
         _plane.setFromNormalAndCoplanarPoint(_vC, _vA);
         if (this.raycaster.ray.intersectPlane(_plane, _hitPoint)) {
-          this.previewWire.update(_vA, _hitPoint, this.pendingWire.dataType);
+          if (this.pendingWire.direction === 'out') {
+            this.previewWire.update(_vA, _hitPoint, this.pendingWire.dataType);
+          } else {
+            this.previewWire.update(_hitPoint, _vA, this.pendingWire.dataType);
+          }
         }
       }
       return;
@@ -1787,24 +2040,104 @@ export class SpatialVIEngine {
     };
   }
 
+  private pollXRGamepadControls(dt: number, xrCam: THREE.Camera) {
+    if (!this.activeXRSession) return;
+    xrCam.getWorldDirection(_vB);
+    _vB.y = 0;
+    if (_vB.lengthSq() < 1e-4) _vB.set(0, 0, -1);
+    _vB.normalize();
+    // Horizontal right vector
+    const rightX = -_vB.z;
+    const rightZ = _vB.x;
+
+    for (const src of this.activeXRSession.inputSources) {
+      const gp = src.gamepad;
+      if (!gp) continue;
+
+      // Quest 3 Touch Plus thumbstick axes are indices [2, 3] (fallback [0, 1])
+      const axX = Math.abs(gp.axes[2] ?? 0) > 0.18 ? gp.axes[2] : Math.abs(gp.axes[0] ?? 0) > 0.18 ? gp.axes[0] : 0;
+      const axY = Math.abs(gp.axes[3] ?? 0) > 0.18 ? gp.axes[3] : Math.abs(gp.axes[1] ?? 0) > 0.18 ? gp.axes[1] : 0;
+
+      if (src.handedness === 'left') {
+        // Left Stick Up/Down => Push Workspace Back / Pull Closer; Left/Right => Pan Sideways
+        if (axY !== 0 || axX !== 0) {
+          this.ensureXRTargetsSynced();
+          // Pushing stick forward (negative Y) pushes workspace away (+forward)
+          const pushDelta = -axY * 1.15 * dt;
+          const panDelta = axX * 0.85 * dt;
+          this.xrTargetPos.x += _vB.x * pushDelta + rightX * panDelta;
+          this.xrTargetPos.z += _vB.z * pushDelta + rightZ * panDelta;
+        }
+      } else if (src.handedness === 'right') {
+        // Right Stick Up/Down => Smooth Zoom In / Zoom Out; Left/Right => Rotate Yaw
+        if (axY !== 0) {
+          this.ensureXRTargetsSynced();
+          const prevScale = this.xrTargetScale;
+          const nextScale = THREE.MathUtils.clamp(prevScale * (1 - axY * 0.85 * dt), 0.45, 2.2);
+          this.xrTargetPos.y += (prevScale - nextScale) * 1.32;
+          this.xrTargetScale = nextScale;
+        }
+        if (axX !== 0) {
+          this.ensureXRTargetsSynced();
+          this.xrTargetYaw -= axX * 1.2 * dt;
+        }
+      }
+
+      // Face buttons: A/X (button 4) => Align/Recenter; B/Y (button 5) => Cancel Wire or Toggle Delete Mode
+      const btnA = Boolean(gp.buttons[4]?.pressed);
+      const btnB = Boolean(gp.buttons[5]?.pressed);
+      const keyA = `${src.handedness}_4`;
+      const keyB = `${src.handedness}_5`;
+
+      if (btnA && !this.xrGamepadBtnPrev.get(keyA)) {
+        this.recenterXRWorkspace(false);
+      }
+      if (btnB && !this.xrGamepadBtnPrev.get(keyB)) {
+        if (this.xrPendingWireByCtrl.size > 0) {
+          this.cancelAllPendingWires(true);
+        } else {
+          this.xrDeleteMode = !this.xrDeleteMode;
+          spatialAudio.playSwitchClick(this.xrDeleteMode);
+        }
+      }
+      this.xrGamepadBtnPrev.set(keyA, btnA);
+      this.xrGamepadBtnPrev.set(keyB, btnB);
+    }
+  }
+
   private updateXRInteractions(dt: number) {
     if (this.xrMode === 'desktop') {
       for (const r of this.controllerReticles) r.visible = false;
+      this.xrHoveredWireId = null;
       return;
     }
 
     const xrCam = this.renderer.xr.getCamera();
     xrCam.getWorldPosition(_vC);
+
+    // Auto-align workspace & 3D console cleanly in front of user right after entering VR/MR
+    if (this.xrAutoRecenterFrames > 0) {
+      this.xrAutoRecenterFrames--;
+      if (this.xrAutoRecenterFrames === 0 && _vC.lengthSq() > 0.01) {
+        this.recenterXRWorkspace(true);
+      }
+    }
+
+    // Poll Quest 3 Touch Plus thumbsticks & A/B/X/Y buttons (Push/Pull, Zoom, Yaw, Cancel Wire, Recenter)
+    this.pollXRGamepadControls(dt, xrCam);
+
     const targets = this.getInteractiveTargets();
 
     // 1. Update Precision 5-Finger Bare-Hand Tracking & Gesture Recognition
     this.handEngine?.update(dt, xrCam, targets, this.lang, (ev) => this.handleXRHandEvent(ev));
 
-    // 2. Two-Hand Workspace Move, Scale & Yaw (when both hands index-pinch empty air)
+    // 2. Two-Hand Workspace Move, Push/Pull, Scale (Zoom) & Yaw
     if (this.handEngine?.twoHandState.active) {
       const th = this.handEngine.twoHandState;
+      this.xrTargetActive = false;
       if (!this.twoHandPrev.active) {
         this.xrHandGrabs.clear();
+        this.xrConsoleGrab = null;
         this.twoHandPrev.active = true;
         this.twoHandPrev.midpoint.copy(th.midpoint);
         this.twoHandPrev.span = th.span;
@@ -1814,11 +2147,12 @@ export class SpatialVIEngine {
         this.twoHandPrev.startRotY = this.workspaceRoot.rotation.y;
       } else {
         const scaleRatio = th.span / Math.max(0.08, this.twoHandPrev.span);
-        const nextScale = THREE.MathUtils.clamp(this.twoHandPrev.startScale * scaleRatio, 0.55, 1.85);
+        const nextScale = THREE.MathUtils.clamp(this.twoHandPrev.startScale * scaleRatio, 0.45, 2.2);
         this.workspaceRoot.scale.setScalar(nextScale);
 
         _vA.copy(th.midpoint).sub(this.twoHandPrev.midpoint);
-        this.workspaceRoot.position.copy(this.twoHandPrev.startPos).addScaledVector(_vA, 1.15);
+        this.workspaceRoot.position.copy(this.twoHandPrev.startPos).addScaledVector(_vA, 1.3);
+        this.workspaceRoot.position.y += (this.twoHandPrev.startScale - nextScale) * 1.32;
 
         let deltaYaw = th.yawAngle - this.twoHandPrev.yawAngle;
         while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
@@ -1828,9 +2162,62 @@ export class SpatialVIEngine {
       }
     } else {
       this.twoHandPrev.active = false;
+
+      // Smooth damped transitions for Push Back / Pull Closer / Zoom / Recenter / Thumbstick
+      if (this.xrTargetActive) {
+        const smooth = 1 - Math.exp(-9.5 * dt);
+        this.workspaceRoot.position.lerp(this.xrTargetPos, smooth);
+        const curScale = THREE.MathUtils.lerp(this.workspaceRoot.scale.x, this.xrTargetScale, smooth);
+        this.workspaceRoot.scale.setScalar(curScale);
+
+        let yawDiff = this.xrTargetYaw - this.workspaceRoot.rotation.y;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        this.workspaceRoot.rotation.y += yawDiff * smooth;
+        this.workspaceRoot.updateMatrixWorld(true);
+
+        if (
+          this.workspaceRoot.position.distanceToSquared(this.xrTargetPos) < 1e-5 &&
+          Math.abs(curScale - this.xrTargetScale) < 1e-4 &&
+          Math.abs(yawDiff) < 1e-4
+        ) {
+          this.workspaceRoot.position.copy(this.xrTargetPos);
+          this.workspaceRoot.scale.setScalar(this.xrTargetScale);
+          this.workspaceRoot.rotation.y = this.xrTargetYaw;
+          this.workspaceRoot.updateMatrixWorld(true);
+          this.xrTargetActive = false;
+        }
+      }
     }
 
-    // 3. Update 6-DOF Touch Plus Controller grabbed nodes (world -> workspaceRoot local space)
+    // 3. Update 6-DOF Grabbed 3D VR/MR Console (via bottom grab handle)
+    const dampAlpha = 1 - Math.exp(-18 * dt);
+    if (this.xrConsoleGrab) {
+      let hasRay = false;
+      if (this.xrConsoleGrab.source === 'hand' && this.handEngine?.getHandRay(this.xrConsoleGrab.index, _rayOrigin, _rayDir)) {
+        hasRay = true;
+      } else if (this.xrConsoleGrab.source === 'controller') {
+        const ctrl = this.controllers[this.xrConsoleGrab.index];
+        if (ctrl) {
+          _rotMat.identity().extractRotation(ctrl.matrixWorld);
+          _rayOrigin.setFromMatrixPosition(ctrl.matrixWorld);
+          _rayDir.set(0, 0, -1).applyMatrix4(_rotMat).normalize();
+          hasRay = true;
+        }
+      }
+      if (hasRay) {
+        _vA.copy(_rayOrigin).addScaledVector(_rayDir, this.xrConsoleGrab.grabDist).add(this.xrConsoleGrab.worldOffset);
+        this.workbench.vrToolbarGroup.position.lerp(_vA, dampAlpha);
+        const yawToHead = Math.atan2(
+          _vC.x - this.workbench.vrToolbarGroup.position.x,
+          _vC.z - this.workbench.vrToolbarGroup.position.z,
+        );
+        this.workbench.vrToolbarGroup.rotation.order = 'YXZ';
+        this.workbench.vrToolbarGroup.rotation.set(-0.4, yawToHead, 0);
+      }
+    }
+
+    // 4. Update 6-DOF Touch Plus Controller grabbed nodes (world -> workspaceRoot local space)
     for (const grab of this.xrGrabs.values()) {
       const ctrl = this.controllers[grab.controllerIndex];
       const nh = this.nodeMeshes.get(grab.nodeId);
@@ -1843,8 +2230,7 @@ export class SpatialVIEngine {
       }
     }
 
-    // 4. Update 6-DOF Bare-Hand Index-Pinch grabbed nodes with smooth damping
-    const dampAlpha = 1 - Math.exp(-18 * dt);
+    // 5. Update 6-DOF Bare-Hand Index-Pinch grabbed nodes with smooth damping
     for (const grab of this.xrHandGrabs.values()) {
       const nh = this.nodeMeshes.get(grab.nodeId);
       if (nh && this.handEngine?.getHandRay(grab.handIndex, _rayOrigin, _rayDir)) {
@@ -1856,8 +2242,10 @@ export class SpatialVIEngine {
       }
     }
 
-    // 5. Update Laser Reticles, VR Console Hover Highlight & Pending Wire Rubber-Band
+    // 6. Update Laser Reticles, VR Console Hover Highlight, Delete Wire Hover & Pending Wire Rubber-Band
     let hoveredVRBtn: VRToolbarActionId | null = null;
+    let hoveredWireId: string | null = null;
+    const activePending = this.getAnyPendingXRWire();
 
     for (let i = 0; i < this.controllers.length; i++) {
       const handTracked = this.handEngine?.isHandTracked(i) ?? false;
@@ -1865,28 +2253,44 @@ export class SpatialVIEngine {
       const laser = this.controllerLasers[i];
 
       if (handTracked && this.handEngine) {
-        // Bare-hand ray takes over cleanly so there are no duplicate beams
         laser.visible = false;
         reticle.visible = false;
 
         if (this.handEngine.getHandRay(i, _rayOrigin, _rayDir)) {
           const hits = this.raycastFromRay(_rayOrigin, _rayDir, targets);
           const firstHit = hits[0] ?? null;
-          this.handEngine.setHandAimHit(i, firstHit ? firstHit.point : null, firstHit ? firstHit.distance : 1.6, _vC);
+          const beamColorOverride = this.xrDeleteMode ? 0xef4444 : undefined;
+          this.handEngine.setHandAimHit(
+            i,
+            firstHit ? firstHit.point : null,
+            firstHit ? firstHit.distance : 1.75,
+            _vC,
+            beamColorOverride,
+          );
           if (firstHit?.object.userData.type === 'vrButton') {
             hoveredVRBtn = firstHit.object.userData.action as VRToolbarActionId;
+          } else if (firstHit?.object.userData.type === 'wire') {
+            hoveredWireId = firstHit.object.userData.wireId;
           }
 
-          const pending = this.xrPendingWireByCtrl.get(i);
-          if (pending && this.getPortLocalWorkspacePosition(pending.fromNodeId, pending.fromPortId, _vA)) {
-            _vB.copy(_rayOrigin).addScaledVector(_rayDir, firstHit ? firstHit.distance : 0.72);
-            this.workspaceRoot.worldToLocal(_vB);
-            this.previewWire.update(_vA, _vB, pending.dataType);
+          if (activePending && activePending.ctrlIdx === i) {
+            const p = activePending.pending;
+            if (this.getPortLocalWorkspacePosition(p.nodeId, p.portId, _vA)) {
+              _vB.copy(_rayOrigin).addScaledVector(_rayDir, firstHit ? firstHit.distance : 0.72);
+              this.workspaceRoot.worldToLocal(_vB);
+              if (p.direction === 'out') {
+                this.previewWire.update(_vA, _vB, p.dataType);
+              } else {
+                this.previewWire.update(_vB, _vA, p.dataType);
+              }
+            }
           }
         }
       } else {
-        // Quest 3 Touch Plus controller mode
         laser.visible = true;
+        const laserMat = laser.material as THREE.LineBasicMaterial;
+        laserMat.color.setHex(this.xrDeleteMode ? 0xef4444 : i === 0 ? 0x38bdf8 : 0xf59e0b);
+
         const ctrl = this.controllers[i];
         const hits = this.raycastFromXRController(i, targets);
         const firstHit = hits[0] ?? null;
@@ -1895,26 +2299,39 @@ export class SpatialVIEngine {
           reticle.visible = true;
           reticle.position.copy(firstHit.point);
           reticle.lookAt(_vC);
+          (reticle.material as THREE.MeshBasicMaterial).color.setHex(
+            this.xrDeleteMode ? 0xef4444 : 0xffffff,
+          );
           if (firstHit.object.userData.type === 'vrButton') {
             hoveredVRBtn = firstHit.object.userData.action as VRToolbarActionId;
+          } else if (firstHit.object.userData.type === 'wire') {
+            hoveredWireId = firstHit.object.userData.wireId;
           }
         } else {
           reticle.visible = false;
         }
 
-        const pending = this.xrPendingWireByCtrl.get(i);
-        if (pending && this.getPortLocalWorkspacePosition(pending.fromNodeId, pending.fromPortId, _vA)) {
-          _rotMat.identity().extractRotation(ctrl.matrixWorld);
-          _rayOrigin.setFromMatrixPosition(ctrl.matrixWorld);
-          _rayDir.set(0, 0, -1).applyMatrix4(_rotMat).normalize();
-          _vB.copy(_rayOrigin).addScaledVector(_rayDir, firstHit ? firstHit.distance : 0.75);
-          this.workspaceRoot.worldToLocal(_vB);
-          this.previewWire.update(_vA, _vB, pending.dataType);
+        if (activePending && activePending.ctrlIdx === i) {
+          const p = activePending.pending;
+          if (this.getPortLocalWorkspacePosition(p.nodeId, p.portId, _vA)) {
+            _rotMat.identity().extractRotation(ctrl.matrixWorld);
+            _rayOrigin.setFromMatrixPosition(ctrl.matrixWorld);
+            _rayDir.set(0, 0, -1).applyMatrix4(_rotMat).normalize();
+            _vB.copy(_rayOrigin).addScaledVector(_rayDir, firstHit ? firstHit.distance : 0.75);
+            this.workspaceRoot.worldToLocal(_vB);
+            if (p.direction === 'out') {
+              this.previewWire.update(_vA, _vB, p.dataType);
+            } else {
+              this.previewWire.update(_vB, _vA, p.dataType);
+            }
+          }
         }
       }
     }
 
-    // 6. Sync live gesture banner & hovered button highlight on 3D VR/MR console
+    this.xrHoveredWireId = hoveredWireId;
+
+    // 7. Sync live gesture/mode banner, zoom %, & hovered button highlight on 3D VR/MR console
     const gestureSummary = this.handEngine?.getActiveGestureSummary(this.lang);
     this.workbench.updateVRToolbarState(
       this.isRunning,
@@ -1923,6 +2340,9 @@ export class SpatialVIEngine {
       hoveredVRBtn,
       gestureSummary?.label,
       gestureSummary?.accent,
+      this.xrDeleteMode,
+      activePending !== null,
+      this.workspaceRoot.scale.x * 100,
     );
   }
 
@@ -1992,6 +2412,7 @@ export class SpatialVIEngine {
         this.simTime,
         wire.id === this.selectedWireId,
         srcVal,
+        wire.id === this.xrHoveredWireId && (this.xrDeleteMode || this.xrMode !== 'desktop'),
       );
     }
 
