@@ -3,9 +3,9 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
   return {
-base: '/TURK_LUG_VR/',
+    base: command === 'build' ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),
