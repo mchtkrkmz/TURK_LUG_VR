@@ -1,8 +1,21 @@
 import * as THREE from 'three';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 
+export type VRToolbarActionId =
+  | 'toggle_run'
+  | 'toggle_flow'
+  | 'clean_up'
+  | 'recenter'
+  | 'exit_xr'
+  | 'add_knob'
+  | 'add_scope'
+  | 'add_gauge'
+  | 'add_switch'
+  | 'add_gpib'
+  | 'add_camera';
+
 export interface VRToolbarButton {
-  id: 'toggle_run' | 'toggle_flow' | 'add_knob' | 'add_scope' | 'add_gpib' | 'exit_xr';
+  id: VRToolbarActionId;
   label: string;
   mesh: THREE.Mesh;
   canvas: HTMLCanvasElement;
@@ -16,7 +29,14 @@ export interface WorkbenchBundle {
   vrToolbarGroup: THREE.Group;
   vrButtons: VRToolbarButton[];
   setMRMode: (mrActive: boolean, scene: THREE.Scene, renderer: THREE.WebGLRenderer) => void;
-  updateVRToolbarState: (isRunning: boolean, highlightFlow: boolean, lang: Language) => void;
+  updateVRToolbarState: (
+    isRunning: boolean,
+    highlightFlow: boolean,
+    lang: Language,
+    hoveredAction?: VRToolbarActionId | null,
+    gestureStatus?: string,
+    gestureAccent?: string,
+  ) => void;
   dispose: () => void;
 }
 
@@ -30,7 +50,6 @@ function createDeskGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
   ctx.fillStyle = '#141922';
   ctx.fillRect(0, 0, size, size);
 
-  // Fine minor grid
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
   ctx.lineWidth = 1;
   const step = size / 8;
@@ -46,12 +65,10 @@ function createDeskGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Major grid border
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, size - 2, size - 2);
 
-  // Subtle corner crosshairs
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -115,18 +132,54 @@ function paintVRButton(
   h: number,
   label: string,
   active: boolean,
+  hovered: boolean,
   accent: string,
 ) {
-  ctx.fillStyle = active ? '#1e293b' : '#11161f';
+  ctx.fillStyle = hovered ? '#243247' : active ? '#1b2638' : '#101622';
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = active ? accent : '#334155';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, w - 6, h - 6);
-  ctx.fillStyle = active ? accent : '#e2e8f0';
-  ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.strokeStyle = hovered ? '#ffffff' : active ? accent : '#334155';
+  ctx.lineWidth = hovered ? 8 : 6;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // Subtle top color accent bar inside button
+  ctx.fillStyle = accent;
+  ctx.fillRect(10, 10, w - 20, 8);
+
+  ctx.fillStyle = hovered ? '#ffffff' : active ? accent : '#e2e8f0';
+  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, w / 2, h / 2);
+  ctx.fillText(label, w / 2, h / 2 + 5);
+}
+
+function paintVRHeader(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  statusText: string,
+  accent: string,
+) {
+  ctx.fillStyle = '#090d15';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('VR.vi', 24, h / 2);
+
+  ctx.fillStyle = accent;
+  ctx.font = '700 24px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(statusText, w / 2 + 20, h / 2);
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 18px "JetBrains Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText('QUEST 3 HAND / XR', w - 24, h / 2);
 }
 
 export function createWorkbenchAndLighting(
@@ -136,7 +189,7 @@ export function createWorkbenchAndLighting(
 ): WorkbenchBundle {
   const disposables: { dispose: () => void }[] = [];
 
-  // --- 3-Point Studio Lighting Rig (Warm Key + Cool Hemisphere Fill + Rim) ---
+  // --- 3-Point Studio Lighting Rig ---
   const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.78);
   scene.add(hemiLight);
 
@@ -165,7 +218,6 @@ export function createWorkbenchAndLighting(
   const studioGroup = new THREE.Group();
   studioGroup.name = 'studio_environment';
 
-  // Ground Floor
   const floorTex = createFloorGridTexture(maxAnisotropy);
   disposables.push(floorTex);
   const floorGeo = new THREE.PlaneGeometry(24, 24);
@@ -181,7 +233,6 @@ export function createWorkbenchAndLighting(
   floor.receiveShadow = !isSoftwareGl;
   studioGroup.add(floor);
 
-  // Contact shadow plane directly under workbench (Y = 0.02 to avoid Z-fighting)
   const shadowTex = createContactShadowTexture();
   disposables.push(shadowTex);
   const shadowGeo = new THREE.PlaneGeometry(3.6, 2.0);
@@ -197,7 +248,6 @@ export function createWorkbenchAndLighting(
   contactShadow.position.set(0.05, 0.02, -0.32);
   studioGroup.add(contactShadow);
 
-  // Composite Multi-Part Lab Instrumentation Workbench (Aluminum Frame + Matte Tabletop + Metric Grid)
   const tableGroup = new THREE.Group();
   tableGroup.position.set(0.05, 0, -0.32);
 
@@ -222,7 +272,6 @@ export function createWorkbenchAndLighting(
   });
   disposables.push(aluminumMat, tabletopMat, deskGridTex, gridMat);
 
-  // Tabletop slab at Y = 0.76m (standard standing/seated lab bench height for Quest 3)
   const topGeo = new THREE.BoxGeometry(2.75, 0.055, 1.05);
   disposables.push(topGeo);
   const topMesh = new THREE.Mesh(topGeo, tabletopMat);
@@ -231,7 +280,6 @@ export function createWorkbenchAndLighting(
   topMesh.castShadow = !isSoftwareGl;
   tableGroup.add(topMesh);
 
-  // Calibrated grid inlay on tabletop surface
   const inlayGeo = new THREE.PlaneGeometry(2.62, 0.92);
   disposables.push(inlayGeo);
   const inlayMesh = new THREE.Mesh(inlayGeo, gridMat);
@@ -239,7 +287,6 @@ export function createWorkbenchAndLighting(
   inlayMesh.position.set(0, 0.79, 0);
   tableGroup.add(inlayMesh);
 
-  // Front & rear brushed aluminum edge rails
   const railGeo = new THREE.BoxGeometry(2.78, 0.062, 0.024);
   disposables.push(railGeo);
   const frontRail = new THREE.Mesh(railGeo, aluminumMat);
@@ -248,7 +295,6 @@ export function createWorkbenchAndLighting(
   backRail.position.set(0, 0.76, -0.525);
   tableGroup.add(frontRail, backRail);
 
-  // 4 Structural Aluminum Legs grounded flush at Y = 0
   const legGeo = new THREE.BoxGeometry(0.055, 0.74, 0.055);
   const footGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.02, 16);
   disposables.push(legGeo, footGeo);
@@ -269,7 +315,6 @@ export function createWorkbenchAndLighting(
     tableGroup.add(foot);
   }
 
-  // Rear LabVIEW DIN-rail backplane uprights (frames the floating 3D circuit visually!)
   const uprightGeo = new THREE.BoxGeometry(0.036, 0.96, 0.036);
   const crossBarGeo = new THREE.BoxGeometry(2.58, 0.026, 0.022);
   disposables.push(uprightGeo, crossBarGeo);
@@ -282,7 +327,7 @@ export function createWorkbenchAndLighting(
   topBar.position.set(0, 1.71, -0.46);
   const midBar = new THREE.Mesh(crossBarGeo, aluminumMat);
   midBar.position.set(0, 1.24, -0.46);
-  // Subtle architectural overhead light strip mounted under top DIN bar
+
   const stripGeo = new THREE.BoxGeometry(2.44, 0.008, 0.012);
   const stripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
   disposables.push(stripGeo, stripMat);
@@ -293,14 +338,14 @@ export function createWorkbenchAndLighting(
   studioGroup.add(tableGroup);
   scene.add(studioGroup);
 
-  // --- MR Passthrough Reference Rail (subtle floating spatial anchor for Meta Quest 3 MR) ---
+  // --- MR Passthrough Reference Rail ---
   const mrRailGroup = new THREE.Group();
   mrRailGroup.visible = false;
   const mrFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.45, 0.96, 0.04));
   const mrFrameMat = new THREE.LineBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.42,
   });
   disposables.push(mrFrameGeo, mrFrameMat);
   const mrFrame = new THREE.LineSegments(mrFrameGeo, mrFrameMat);
@@ -308,65 +353,101 @@ export function createWorkbenchAndLighting(
   mrRailGroup.add(mrFrame);
   scene.add(mrRailGroup);
 
-  // --- 3D Raycastable VR/MR Floating Control Bar (visible inside Meta Quest 3 headset) ---
+  // --- Upgraded 2-Row Ergonomic 3D VR/MR Floating Console (Poke + Pinch + Raycastable) ---
   const vrToolbarGroup = new THREE.Group();
-  vrToolbarGroup.position.set(0.05, 0.86, 0.16);
-  vrToolbarGroup.rotation.x = -0.38;
+  vrToolbarGroup.position.set(0.05, 0.87, 0.2);
+  vrToolbarGroup.rotation.x = -0.44;
   vrToolbarGroup.visible = false;
 
-  const barBackingGeo = new THREE.BoxGeometry(1.16, 0.11, 0.02);
+  const barBackingGeo = new THREE.BoxGeometry(1.26, 0.255, 0.022);
   const barBackingMat = new THREE.MeshStandardMaterial({
-    color: 0x0f141d,
-    roughness: 0.65,
-    metalness: 0.3,
+    color: 0x0b1019,
+    roughness: 0.55,
+    metalness: 0.35,
   });
-  disposables.push(barBackingGeo, barBackingMat);
+  const barTrimGeo = new THREE.BoxGeometry(1.26, 0.01, 0.026);
+  const barTrimMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  disposables.push(barBackingGeo, barBackingMat, barTrimGeo, barTrimMat);
   const barBacking = new THREE.Mesh(barBackingGeo, barBackingMat);
-  vrToolbarGroup.add(barBacking);
+  const barTrim = new THREE.Mesh(barTrimGeo, barTrimMat);
+  barTrim.position.set(0, 0.125, 0);
+  vrToolbarGroup.add(barBacking, barTrim);
 
-  const buttonSpecs: {
-    id: VRToolbarButton['id'];
-    label: string;
-    accent: string;
-  }[] = [
+  // Live Status Header Strip inside 3D XR Console
+  const headerCanvas = document.createElement('canvas');
+  headerCanvas.width = 1024;
+  headerCanvas.height = 72;
+  const headerCtx = headerCanvas.getContext('2d')!;
+  paintVRHeader(headerCtx, 1024, 72, '5-FINGER HAND READY', '#38bdf8');
+  const headerTex = new THREE.CanvasTexture(headerCanvas);
+  headerTex.colorSpace = THREE.SRGBColorSpace;
+  const headerGeo = new THREE.PlaneGeometry(1.22, 0.044);
+  const headerMat = new THREE.MeshBasicMaterial({ map: headerTex });
+  disposables.push(headerTex, headerGeo, headerMat);
+  const headerMesh = new THREE.Mesh(headerGeo, headerMat);
+  headerMesh.position.set(0, 0.095, 0.013);
+  vrToolbarGroup.add(headerMesh);
+
+  const row1Specs: { id: VRToolbarActionId; label: string; accent: string }[] = [
     { id: 'toggle_run', label: 'DURAKLAT', accent: '#22c55e' },
     { id: 'toggle_flow', label: 'AKIŞ: AÇIK', accent: '#f59e0b' },
-    { id: 'add_knob', label: '+ KADRAN', accent: '#38bdf8' },
-    { id: 'add_scope', label: '+ OSİLOSKOP', accent: '#34d399' },
-    { id: 'add_gpib', label: '+ GPIB', accent: '#ec4899' },
+    { id: 'clean_up', label: 'DÜZENLE', accent: '#a78bfa' },
+    { id: 'recenter', label: 'HİZALA', accent: '#38bdf8' },
     { id: 'exit_xr', label: 'XR ÇIKIŞ', accent: '#ef4444' },
   ];
 
+  const row2Specs: { id: VRToolbarActionId; label: string; accent: string }[] = [
+    { id: 'add_knob', label: '+ KADRAN', accent: '#f97316' },
+    { id: 'add_scope', label: '+ OSİLOSKOP', accent: '#34d399' },
+    { id: 'add_gauge', label: '+ GÖSTERGE', accent: '#fbbf24' },
+    { id: 'add_switch', label: '+ ANAHTAR', accent: '#22c55e' },
+    { id: 'add_gpib', label: '+ GPIB', accent: '#ec4899' },
+    { id: 'add_camera', label: '+ KAMERA', accent: '#06b6d4' },
+  ];
+
   const vrButtons: VRToolbarButton[] = [];
-  const btnGeo = new THREE.PlaneGeometry(0.175, 0.075);
-  disposables.push(btnGeo);
+  const row1BtnGeo = new THREE.PlaneGeometry(0.228, 0.078);
+  const row2BtnGeo = new THREE.PlaneGeometry(0.19, 0.072);
+  disposables.push(row1BtnGeo, row2BtnGeo);
 
-  buttonSpecs.forEach((spec, i) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 108;
-    const ctx = canvas.getContext('2d')!;
-    paintVRButton(ctx, 256, 108, spec.label, i < 2, spec.accent);
+  const buildButtonRow = (
+    specs: { id: VRToolbarActionId; label: string; accent: string }[],
+    geo: THREE.PlaneGeometry,
+    yPos: number,
+    spacingX: number,
+    rowIdx: number,
+  ) => {
+    const startX = -((specs.length - 1) * spacingX) / 2;
+    specs.forEach((spec, i) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 104;
+      const ctx = canvas.getContext('2d')!;
+      paintVRButton(ctx, 256, 104, spec.label, rowIdx === 0 && i < 2, false, spec.accent);
 
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({ map: texture });
-    disposables.push(texture, mat);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshBasicMaterial({ map: texture });
+      disposables.push(texture, mat);
 
-    const mesh = new THREE.Mesh(btnGeo, mat);
-    mesh.position.set(-0.475 + i * 0.19, 0, 0.013);
-    mesh.userData = { type: 'vrButton', action: spec.id };
-    vrToolbarGroup.add(mesh);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(startX + i * spacingX, yPos, 0.014);
+      mesh.userData = { type: 'vrButton', action: spec.id };
+      vrToolbarGroup.add(mesh);
 
-    vrButtons.push({
-      id: spec.id,
-      label: spec.label,
-      mesh,
-      canvas,
-      ctx,
-      texture,
+      vrButtons.push({
+        id: spec.id,
+        label: spec.label,
+        mesh,
+        canvas,
+        ctx,
+        texture,
+      });
     });
-  });
+  };
+
+  buildButtonRow(row1Specs, row1BtnGeo, 0.022, 0.244, 0);
+  buildButtonRow(row2Specs, row2BtnGeo, -0.068, 0.203, 1);
 
   scene.add(vrToolbarGroup);
 
@@ -391,20 +472,44 @@ export function createWorkbenchAndLighting(
     }
   };
 
-  const updateVRToolbarState = (isRunning: boolean, highlightFlow: boolean, lang: Language) => {
+  let lastToolbarRenderKey = '';
+
+  const updateVRToolbarState = (
+    isRunning: boolean,
+    highlightFlow: boolean,
+    lang: Language,
+    hoveredAction: VRToolbarActionId | null = null,
+    gestureStatus?: string,
+    gestureAccent = '#38bdf8',
+  ) => {
+    const statusText =
+      gestureStatus || (lang === 'tr' ? '5 PARMAK EL TAKİBİ HAZIR' : '5-FINGER HAND READY');
+    const renderKey = `${isRunning}|${highlightFlow}|${lang}|${hoveredAction ?? ''}|${statusText}|${gestureAccent}`;
+    if (renderKey === lastToolbarRenderKey) return;
+    lastToolbarRenderKey = renderKey;
+
+    paintVRHeader(headerCtx, 1024, 72, statusText, gestureAccent);
+    headerTex.needsUpdate = true;
+
     const t = TRANSLATIONS[lang];
-    const map: Record<VRToolbarButton['id'], { label: string; active: boolean; accent: string }> = {
+    const map: Record<VRToolbarActionId, { label: string; active: boolean; accent: string }> = {
       toggle_run: { label: isRunning ? t.vrPause : t.vrRun, active: isRunning, accent: '#22c55e' },
       toggle_flow: { label: highlightFlow ? t.vrFlowOn : t.vrFlowOff, active: highlightFlow, accent: '#f59e0b' },
-      add_knob: { label: t.vrAddKnob, active: false, accent: '#38bdf8' },
-      add_scope: { label: t.vrAddScope, active: false, accent: '#34d399' },
-      add_gpib: { label: t.vrAddGpib, active: false, accent: '#ec4899' },
+      clean_up: { label: t.vrCleanUp, active: false, accent: '#a78bfa' },
+      recenter: { label: t.vrRecenter, active: false, accent: '#38bdf8' },
       exit_xr: { label: t.vrExit, active: false, accent: '#ef4444' },
+      add_knob: { label: t.vrAddKnob, active: false, accent: '#f97316' },
+      add_scope: { label: t.vrAddScope, active: false, accent: '#34d399' },
+      add_gauge: { label: t.vrAddGauge, active: false, accent: '#fbbf24' },
+      add_switch: { label: t.vrAddSwitch, active: false, accent: '#22c55e' },
+      add_gpib: { label: t.vrAddGpib, active: false, accent: '#ec4899' },
+      add_camera: { label: t.vrAddCamera, active: false, accent: '#06b6d4' },
     };
 
     for (const btn of vrButtons) {
       const cfg = map[btn.id];
-      paintVRButton(btn.ctx, 256, 108, cfg.label, cfg.active, cfg.accent);
+      const hovered = hoveredAction === btn.id;
+      paintVRButton(btn.ctx, 256, 104, cfg.label, cfg.active, hovered, cfg.accent);
       btn.texture.needsUpdate = true;
     }
   };

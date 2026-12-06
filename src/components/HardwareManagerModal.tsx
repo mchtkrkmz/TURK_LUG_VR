@@ -161,8 +161,8 @@ export function HardwareManagerModal({
             ? 'PC Donanım Köprüsüne bağlanıldı! COM, GPIB ve NI-DAQmx taranıyor...'
             : 'Connected to PC Hardware Bridge! Scanning COM, GPIB & NI-DAQmx...'
           : lang === 'tr'
-            ? 'PC Köprüsüne ulaşılamadı. Bilgisayarda spatialvi_bridge.py çalıştığından emin olun.'
-            : 'Could not reach PC Bridge. Make sure spatialvi_bridge.py is running on your lab PC.',
+            ? 'PC Köprüsüne ulaşılamadı. Bilgisayarda vrvi_bridge.py çalıştığından emin olun.'
+            : 'Could not reach PC Bridge. Make sure vrvi_bridge.py is running on your lab PC.',
         ok ? 'ok' : 'warn',
       );
     });
@@ -174,13 +174,13 @@ export function HardwareManagerModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'spatialvi_bridge.py';
+    a.download = 'vrvi_bridge.py';
     a.click();
     URL.revokeObjectURL(url);
     onToast(
       lang === 'tr'
-        ? 'spatialvi_bridge.py indirildi. PC terminalinde "python spatialvi_bridge.py" ile çalıştırın.'
-        : 'Downloaded spatialvi_bridge.py. Run "python spatialvi_bridge.py" on your lab PC.',
+        ? 'vrvi_bridge.py indirildi. PC terminalinde "python vrvi_bridge.py" ile çalıştırın.'
+        : 'Downloaded vrvi_bridge.py. Run "python vrvi_bridge.py" on your lab PC.',
       'ok',
     );
   };
@@ -778,7 +778,7 @@ export function HardwareManagerModal({
                     {lang === 'tr' ? 'PC Köprüsünü Başlatın' : 'Start PC Bridge'}
                   </div>
                   <code className="block text-[10px] font-mono-tabular text-emerald-300 bg-[#06090f] p-2 rounded mt-1">
-                    python spatialvi_bridge.py
+                    python vrvi_bridge.py
                   </code>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0b1019] border border-white/[0.07] space-y-1">

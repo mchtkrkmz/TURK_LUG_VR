@@ -102,7 +102,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     buildGraph: () => ({
       name: 'Yeni_VI.vi',
       nameEn: 'Untitled.vi',
-      description: 'Boş SpatialVI Projesi',
+      description: 'Boş VR.vi Projesi',
       nodes: [],
       wires: [],
     }),
@@ -553,7 +553,7 @@ export function exportVIToFile(graph: VIGraph) {
     embeddedSubVIs,
   };
 
-  const slug = sanitizeText(graph.name, 'spatialvi', 48)
+  const slug = sanitizeText(graph.name, 'vr-vi', 48)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
@@ -643,7 +643,7 @@ function validateAndSanitizeGraph(raw: unknown): VIGraph | null {
   return {
     name: sanitizeText(obj.name, 'Imported.vi', 64),
     nameEn: typeof obj.nameEn === 'string' ? sanitizeText(obj.nameEn, 'Imported.vi', 64) : undefined,
-    description: sanitizeText(obj.description, 'Imported SpatialVI', 180),
+    description: sanitizeText(obj.description, 'Imported VR.vi', 180),
     nodes: cleanNodes,
     wires: cleanWires,
   };
@@ -721,7 +721,7 @@ export function parseImportedFile(
     const targetGraph = parsed.format === 'spatialvi-vi' ? parsed.graph : parsed;
     const validGraph = validateAndSanitizeGraph(targetGraph);
     if (!validGraph) {
-      return { ok: false, error: 'File does not match SpatialVI schema' };
+      return { ok: false, error: 'File does not match VR.vi schema' };
     }
     return { ok: true, kind: 'vi', graph: validGraph, importedSubVIs };
   } catch {

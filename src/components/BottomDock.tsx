@@ -43,6 +43,7 @@ import {
 } from '../engine/projectStore';
 import { visionBridge } from '../engine/visionBridge';
 import { ProjectModalTab } from './ProjectSubVIModal';
+import { DEVELOPER_LINKEDIN, DEVELOPER_NAME } from './QuestGuideModal';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 import {
   ALL_NODE_ENTRIES,
@@ -486,6 +487,16 @@ export function BottomDock({
               <span style={{ color: DATA_TYPE_COLORS.MSG.hex }}>MSG</span>
               <span style={{ color: DATA_TYPE_COLORS.IMG.hex }}>IMG</span>
               <span style={{ color: DATA_TYPE_COLORS.ERR.hex }}>ERR</span>
+              <span aria-hidden="true">·</span>
+              <a
+                href={DEVELOPER_LINKEDIN}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-300/90 hover:text-sky-200 transition-colors whitespace-nowrap shrink-0"
+                title={`${lang === 'tr' ? 'Geliştirici' : 'Developer'}: ${DEVELOPER_NAME}`}
+              >
+                {DEVELOPER_NAME}
+              </a>
             </div>
 
             {/* TR / EN Language Switcher */}

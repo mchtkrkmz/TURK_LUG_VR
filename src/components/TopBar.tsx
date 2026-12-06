@@ -10,6 +10,7 @@ interface TopBarProps {
   onTogglePalette: () => void;
   onOpenHardware: () => void;
   onOpenExamples: () => void;
+  onOpenWelcome: () => void;
   xrMode: XRModeState;
   xrCaps: XRCapabilities;
   onEnterMR: () => void;
@@ -26,6 +27,7 @@ export function TopBar({
   onTogglePalette,
   onOpenHardware,
   onOpenExamples,
+  onOpenWelcome,
   xrMode,
   xrCaps,
   onEnterMR,
@@ -52,9 +54,14 @@ export function TopBar({
   return (
     <header className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between gap-8 px-6 py-3 bg-[#0a0e16]/95 border-b border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.4)] pointer-events-auto">
       {/* Zone 1: Single-element Brand Wordmark */}
-      <span className="text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-        SpatialVI
-      </span>
+      <button
+        type="button"
+        onClick={onOpenWelcome}
+        title={lang === 'tr' ? 'Başlangıç Ekranını Aç' : 'Open Start Hub'}
+        className="text-lg font-bold tracking-tight text-slate-100 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        VR.vi
+      </button>
 
       {/* Zone 2: 5 Concise Single-Line Navigation Links */}
       <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400">

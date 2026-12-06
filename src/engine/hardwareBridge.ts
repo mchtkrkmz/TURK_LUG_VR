@@ -270,7 +270,7 @@ class HardwareIOBridge {
         this.masterStatus = {
           ...this.masterStatus,
           connected: false,
-          lastError: 'Bridge unreachable (start spatialvi_bridge.py on PC)',
+          lastError: 'Bridge unreachable (start vrvi_bridge.py on PC)',
         };
         this.notify();
         onResult?.(false, 'unreachable');
@@ -955,12 +955,13 @@ export const hardwareBridge = new HardwareIOBridge();
 export function generateLabBridgePythonScript(): string {
   return `#!/usr/bin/env python3
 """
-SpatialVI Lab Hardware Bridge (COM Serial + GPIB/NI-VISA + NI-DAQmx -> Meta Quest 3 MR)
+VR.vi Lab Hardware Bridge (COM Serial + GPIB/NI-VISA + NI-DAQmx -> Meta Quest 3 MR)
+Developer: Mücahit Korkmaz
 Install dependencies on your lab PC:
   pip install websockets pyserial pyvisa nidaqmx
 Run:
-  python spatialvi_bridge.py
-Then connect from SpatialVI (PC: ws://localhost:8765 or Quest 3 MR: ws://<PC-LAN-IP>:8765)
+  python vrvi_bridge.py
+Then connect from VR.vi (PC: ws://localhost:8765 or Quest 3 MR: ws://<PC-LAN-IP>:8765)
 """
 
 import asyncio
@@ -1064,7 +1065,7 @@ def scan_hardware():
 
 
 async def handle_client(ws):
-    print("[SpatialVI Bridge] Client connected:", ws.remote_address)
+    print("[VR.vi Bridge] Client connected:", ws.remote_address)
     await ws.send(json.dumps(scan_hardware()))
 
     async def serial_poller():
@@ -1179,7 +1180,7 @@ async def handle_client(ws):
 async def main():
     lan_ip = get_lan_ip()
     print("===========================================================")
-    print(" SpatialVI Hardware Bridge Active (COM / GPIB / NI-DAQmx)")
+    print(" VR.vi Hardware Bridge Active (COM / GPIB / NI-DAQmx)")
     print(f" PC Local URL : ws://localhost:{PORT}")
     print(f" Quest 3 MR   : ws://{lan_ip}:{PORT}")
     print("===========================================================")

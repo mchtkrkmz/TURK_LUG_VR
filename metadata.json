@@ -1,6 +1,6 @@
 {
-  "name": "SpatialVI — WebXR LabVIEW Studio",
-  "description": "Meta Quest 3 VR ve MR Passthrough destekli 3B LabVIEW veri akışı programlama ortamı.",
+  "name": "VR.vi — WebXR LabVIEW Studio",
+  "description": "VR.vi — Meta Quest 3 VR ve MR Passthrough destekli 3B LabVIEW veri akışı programlama ortamı. Geliştirici: Mücahit Korkmaz.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

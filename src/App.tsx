@@ -7,6 +7,7 @@ import { PaletteDrawer } from './components/PaletteDrawer';
 import { ProjectModalTab, ProjectSubVIModal } from './components/ProjectSubVIModal';
 import { QuestGuideModal } from './components/QuestGuideModal';
 import { TopBar } from './components/TopBar';
+import { WELCOME_STORAGE_KEY, WelcomeOverlay } from './components/WelcomeOverlay';
 import { VI_PRESETS, cloneGraph } from './engine/dataflow';
 import { AlignMode, LayoutSpacing } from './engine/diagramLayout';
 import { EXAMPLE_LIBRARY } from './engine/exampleLibrary';
@@ -50,8 +51,8 @@ function createInitialProject(initialGraph: VIGraph): VIProject {
   const viId = 'vi_main';
   return {
     id: 'proj_default',
-    name: 'SpatialVI_Lab.lvproj',
-    description: 'Meta Quest 3 WebXR LabVIEW Workspace',
+    name: 'VR_vi_Lab.lvproj',
+    description: 'VR.vi — Meta Quest 3 WebXR LabVIEW Workspace',
     vis: [{ id: viId, graph: cloneGraph(initialGraph), updatedAt: Date.now() }],
     activeViId: viId,
     updatedAt: Date.now(),
@@ -91,6 +92,20 @@ export default function App() {
   const [exampleModalOpen, setExampleModalOpen] = useState(false);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [projectModalTab, setProjectModalTab] = useState<ProjectModalTab>('project');
+  const [skipWelcome, setSkipWelcome] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(WELCOME_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(WELCOME_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [bridgeConnected, setBridgeConnected] = useState(() => hardwareBridge.getMasterStatus().connected);
   const [contextLost, setContextLost] = useState(false);
 
@@ -214,6 +229,7 @@ export default function App() {
         setExampleModalOpen(false);
         setQuestGuideOpen(false);
         setProjectModalOpen(false);
+        setWelcomeOpen(false);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
@@ -282,7 +298,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `spatialvi-measurement-${Date.now()}.csv`;
+    a.download = `vr-vi-measurement-${Date.now()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast(t.toastCsvSaved, 'ok');
@@ -485,6 +501,16 @@ export default function App() {
     setAudioEnabled(next);
   };
 
+  const handleToggleSkipWelcome = (skip: boolean) => {
+    setSkipWelcome(skip);
+    try {
+      if (skip) localStorage.setItem(WELCOME_STORAGE_KEY, '1');
+      else localStorage.removeItem(WELCOME_STORAGE_KEY);
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
   // Drag & Drop .vi.json / .lvproj.json directly onto 3D Canvas
   const handleCanvasDragOver = (e: React.DragEvent) => {
     if (e.dataTransfer.types.includes('Files')) {
@@ -556,6 +582,7 @@ export default function App() {
         activePreset={activePresetCam}
         paletteOpen={paletteOpen}
         hardwareConnected={bridgeConnected}
+        onOpenWelcome={() => setWelcomeOpen(true)}
         onSelectPreset={handleSelectCameraPreset}
         onTogglePalette={() => setPaletteOpen((p) => !p)}
         onOpenHardware={() => setHardwareModalOpen(true)}
@@ -729,6 +756,29 @@ export default function App() {
         xrCaps={xrCaps}
         onEnterVR={handleEnterVR}
         onEnterMR={handleEnterMR}
+      />
+
+      {/* Actionable VR.vi Start Hub Overlay */}
+      <WelcomeOverlay
+        lang={lang}
+        open={welcomeOpen && xrMode === 'desktop'}
+        onChangeLang={setLang}
+        onClose={() => setWelcomeOpen(false)}
+        skipOnStartup={skipWelcome}
+        onToggleSkipOnStartup={handleToggleSkipWelcome}
+        xrCaps={xrCaps}
+        bridgeConnected={bridgeConnected}
+        onEnterMR={handleEnterMR}
+        onEnterVR={handleEnterVR}
+        onLoadExample={handleLoadPreset}
+        onNewBlankVI={() => handleAddNewVIToProject(`VI_${project.vis.length + 1}.vi`)}
+        onOpenProjectModal={() => handleOpenProjectModal('project')}
+        onOpenHardware={() => setHardwareModalOpen(true)}
+        onOpenExamples={() => setExampleModalOpen(true)}
+        onOpenQuestGuide={() => setQuestGuideOpen(true)}
+        onImportGraph={handleImportGraph}
+        onImportProjectBundle={handleImportProjectBundle}
+        onToast={showToast}
       />
     </div>
   );

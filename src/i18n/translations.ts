@@ -229,6 +229,11 @@ export interface Translations {
   vrAddKnob: string;
   vrAddScope: string;
   vrAddGpib: string;
+  vrAddGauge: string;
+  vrAddSwitch: string;
+  vrAddCamera: string;
+  vrCleanUp: string;
+  vrRecenter: string;
   vrExit: string;
 
   wfSine: string;
@@ -443,7 +448,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hwScanPorts: 'Cihazları Tara',
     hwPickWebSerial: 'USB-Serial Seç (Web Serial)',
     hwAddBlock: 'Sahneye Ekle',
-    hwDownloadBridge: 'spatialvi_bridge.py İndir',
+    hwDownloadBridge: 'vrvi_bridge.py İndir',
     hwLoadVisionDemo: '3B Görüntü İşleme Devresi Yükle',
     hwBridgeConnected: 'PC Köprüsü Bağlı',
     hwBridgeOffline: 'PC Köprüsü Çevrimdışı',
@@ -520,6 +525,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     vrAddKnob: '+ KADRAN',
     vrAddScope: '+ OSİLOSKOP',
     vrAddGpib: '+ GPIB',
+    vrAddGauge: '+ GÖSTERGE',
+    vrAddSwitch: '+ ANAHTAR',
+    vrAddCamera: '+ KAMERA',
+    vrCleanUp: 'DÜZENLE',
+    vrRecenter: 'HİZALA',
     vrExit: 'XR ÇIKIŞ',
 
     wfSine: 'Sinüs',
@@ -731,7 +741,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     hwScanPorts: 'Scan Devices',
     hwPickWebSerial: 'Pick USB-Serial (Web Serial)',
     hwAddBlock: 'Add to Scene',
-    hwDownloadBridge: 'Download spatialvi_bridge.py',
+    hwDownloadBridge: 'Download vrvi_bridge.py',
     hwLoadVisionDemo: 'Load 3D Vision Pipeline',
     hwBridgeConnected: 'PC Bridge Linked',
     hwBridgeOffline: 'PC Bridge Offline',
@@ -808,6 +818,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     vrAddKnob: '+ KNOB',
     vrAddScope: '+ SCOPE',
     vrAddGpib: '+ GPIB',
+    vrAddGauge: '+ GAUGE',
+    vrAddSwitch: '+ SWITCH',
+    vrAddCamera: '+ CAMERA',
+    vrCleanUp: 'CLEAN UP',
+    vrRecenter: 'RECENTER',
     vrExit: 'EXIT XR',
 
     wfSine: 'Sine',
